@@ -1,23 +1,23 @@
-import type { ItemCandidateListResult } from "../../extensionTypes";
+import type { ItemCandidateListResult, PointStatus } from "../../extensionTypes";
 import {
   POINT_RECOVERY_FEATURE,
   POINT_RECOVERY_OBSERVED_TYPE
 } from "../../features/pointRecovery/pointRecoveryNotifier";
-import { listItemCandidates } from "../../features/itemSender/itemSender";
+import { getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
 import type { ContentMessageHandler } from "./types";
 
 // popup 操作でポイント情報が取得できたタイミングで、その内容を background の
 // スナップショットにも反映させる。background のポイント状態確認は定期実行が
 // 基本のため、これが無いと popup を使うだけでは回復待ち検知が始まらない。
-const notifyBackgroundOfPointRecovery = (result: ItemCandidateListResult): void => {
-  const pointRecovery = result.pointStatus?.pointRecovery;
+const notifyBackgroundOfPointRecovery = (pointStatus: PointStatus | undefined): void => {
+  const pointRecovery = pointStatus?.pointRecovery;
 
   chrome.runtime
     .sendMessage({
       feature: POINT_RECOVERY_FEATURE,
       type: POINT_RECOVERY_OBSERVED_TYPE,
       snapshot: {
-        availablePoints: result.pointStatus?.availablePoints,
+        availablePoints: pointStatus?.availablePoints,
         hasPendingRecovery: pointRecovery !== undefined,
         remainingText: pointRecovery?.remainingText
       }
@@ -28,9 +28,12 @@ const notifyBackgroundOfPointRecovery = (result: ItemCandidateListResult): void 
 };
 
 export const handleItemSenderList: ContentMessageHandler = (_message, _sender, sendResponse) => {
-  listItemCandidates().then((result) => {
-    notifyBackgroundOfPointRecovery(result);
-    sendResponse(result);
+  listItemCandidates().then(({ candidates, ajaxPointStatus }) => {
+    getPointStatus(ajaxPointStatus).then((pointStatus) => {
+      const result: ItemCandidateListResult = { candidates, pointStatus };
+      notifyBackgroundOfPointRecovery(pointStatus);
+      sendResponse(result);
+    });
   });
   return true;
 };

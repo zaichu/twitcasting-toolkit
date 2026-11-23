@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeText } from "../point/pointText";
 import {
   getElementLabel,
+  getPointStatus,
   listItemCandidates,
   parseGiftItemCall
 } from "./itemSender";
@@ -14,6 +15,12 @@ describe("itemSender", () => {
     document.body.innerHTML = "";
     window.history.replaceState({}, "", "/example");
   });
+
+  const listWithPoints = async () => {
+    const { candidates, ajaxPointStatus } = await listItemCandidates();
+    const pointStatus = await getPointStatus(ajaxPointStatus);
+    return { candidates, pointStatus };
+  };
 
   it("normalizes labels", () => {
     expect(normalizeText("  お茶\n  送信  ")).toBe("お茶 送信");
@@ -44,7 +51,7 @@ describe("itemSender", () => {
       <div role="button">通知リスト</div>
     `;
 
-    expect(await listItemCandidates()).toMatchObject({
+    expect(await listWithPoints()).toMatchObject({
       candidates: []
     });
   });
@@ -66,7 +73,7 @@ describe("itemSender", () => {
       </div>
     `;
 
-    expect(await listItemCandidates()).toMatchObject({
+    expect(await listWithPoints()).toMatchObject({
       candidates: [
         { index: 0, label: "コンティニューコイン 50" },
         { index: 1, label: "コンティニューコイン爆 250" }
@@ -105,7 +112,7 @@ describe("itemSender", () => {
       </script>
     `;
 
-    expect(await listItemCandidates()).toMatchObject({
+    expect(await listWithPoints()).toMatchObject({
       candidates: [
         {
           index: 0,
@@ -175,7 +182,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       candidates: [
         {
           index: 0,
@@ -225,7 +232,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 340 },
       candidates: [
         {
@@ -265,7 +272,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 32 },
       candidates: [
         {
@@ -297,7 +304,7 @@ describe("itemSender", () => {
       </div>
     `;
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 32 },
       candidates: [
         {
@@ -336,7 +343,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
         pointRecovery: {
           remainingText: "あと1時間50分で",
@@ -391,7 +398,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 340 },
       candidates: [
         {
@@ -463,7 +470,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
         availablePoints: 32,
         pointRecovery: {
@@ -520,7 +527,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
         pointRecovery: {
           remainingText: "あと1時間50分で",
@@ -591,7 +598,7 @@ describe("itemSender", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
         availablePoints: 32,
         ownedPoints: 2,
@@ -662,7 +669,7 @@ describe("itemSender", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     try {
-      const resultPromise = listItemCandidates();
+      const resultPromise = listWithPoints();
 
       await vi.advanceTimersByTimeAsync(5000);
 
@@ -718,7 +725,7 @@ describe("itemSender", () => {
     const fetchMock = vi.fn(async () => new Response("", { status: 404 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
         availablePoints: 32
       },
@@ -760,7 +767,7 @@ describe("itemSender", () => {
       </script>
     `;
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: undefined,
       candidates: [
         {
@@ -798,7 +805,7 @@ describe("itemSender", () => {
       </script>
     `;
 
-    await expect(listItemCandidates()).resolves.toMatchObject({
+    await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 32 },
       candidates: [
         {
@@ -806,6 +813,83 @@ describe("itemSender", () => {
           point: 50
         }
       ]
+    });
+  });
+
+  it("prefers ajax available points over document and embedded data", async () => {
+    document.body.innerHTML = `
+      <div id="tw-item-window-data">
+        <p class="tw-item-point-status">利用可能ポイント 32 pt</p>
+      </div>
+      <script>
+        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
+          "c:studying777",
+          null,
+          "https://frontendapi.twitcasting.tv",
+          {
+            "available_point": 99,
+            "items": [],
+            "paid_gifts": []
+          },
+          false,
+          false,
+          false
+        );
+      </script>
+    `;
+
+    await expect(getPointStatus({ availablePoints: 340 })).resolves.toMatchObject({
+      availablePoints: 340
+    });
+  });
+
+  it("prefers account point details over ajax and document data", async () => {
+    document.body.innerHTML = `
+      <nav class="tw-global-header" data-user-id="zaichu6"></nav>
+      <div id="tw-item-window-data">
+        <ul class="tw-point-having-props-display">
+          <li>
+            <span>
+              <span class="tw-point-having-props-display__name">
+                <span>ポイント</span>
+                <span class="tw-point-having-props-display__desc">
+                  有料ポイント 20 含む
+                </span>
+              </span>
+              <span class="tw-point-having-props-display__amount">20</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+    `;
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        `
+          <ul class="tw-point-having-props-display">
+            <li>
+              <span>
+                <span class="tw-point-having-props-display__name">
+                  <span>ポイント</span>
+                  <span class="tw-point-having-props-display__desc">
+                    有料ポイント 0 含む
+                  </span>
+                </span>
+                <span class="tw-point-having-props-display__amount">2</span>
+              </span>
+            </li>
+          </ul>
+        `,
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      getPointStatus({ availablePoints: 340, ownedPoints: 10, paidPoints: 10 })
+    ).resolves.toMatchObject({
+      availablePoints: 340,
+      ownedPoints: 2,
+      paidPoints: 0
     });
   });
 
