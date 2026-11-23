@@ -36,6 +36,14 @@ export const getActiveTab = async (): Promise<ActiveTab | undefined> => {
   };
 };
 
+const isMissingReceiver = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("Could not establish connection") ||
+    message.includes("Receiving end does not exist")
+  );
+};
+
 export const sendToTab = async <M extends ExtensionMessage>(
   tabId: number,
   message: M
@@ -43,6 +51,9 @@ export const sendToTab = async <M extends ExtensionMessage>(
   try {
     return await chrome.tabs.sendMessage(tabId, message);
   } catch (error) {
+    if (!isMissingReceiver(error)) {
+      throw error;
+    }
     await chrome.scripting.executeScript({
       target: { tabId },
       files: ["assets/content.js"]
