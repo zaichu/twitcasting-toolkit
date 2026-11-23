@@ -83,6 +83,9 @@ describe("background: 無料コイン回復バッジ", () => {
     await dispatchRecoveryObserved();
 
     expect(chromeMock.action.setBadgeText).toHaveBeenCalledTimes(1);
+    expect(chromeMock.action.setBadgeText).toHaveBeenCalledWith({
+      text: expect.stringMatching(/\S/)
+    });
     expect(chromeMock.action.setBadgeBackgroundColor).toHaveBeenCalledTimes(1);
     expect(chromeMock.action.setTitle).toHaveBeenCalledTimes(1);
     expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);

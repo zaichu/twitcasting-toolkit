@@ -120,6 +120,7 @@ describe("popup 表示の characterization", () => {
     const listbox = await screen.findByRole("listbox", { name: "アイテム" });
     await screen.findByRole("button", { name: "再試行" });
     expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
+    expect(screen.queryByText(/取得に失敗/)).toBeNull();
     expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
   });
