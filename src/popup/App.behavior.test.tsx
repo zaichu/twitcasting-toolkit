@@ -356,4 +356,31 @@ describe("popup 表示の characterization", () => {
     expect(listCalls).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("1 / 1 回実行")).toBeInTheDocument();
   });
+
+  it("9. 初回表示で設定の同期とチェックボックスの同期が行われる", async () => {
+    setupPopup({
+      settings: {
+        checkboxRules: { "twitcasting.tv": { autoApply: true, action: "uncheck" } },
+        pointRecoveryNotificationEnabled: false
+      },
+      listResult: { candidates: [] }
+    });
+    render(<App />);
+
+    const toggle = (await screen.findByRole("checkbox", {
+      name: /無料コイン回復通知/
+    })) as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(false));
+
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+
+    const rulePanel = await screen.findByLabelText("サイト別自動適用");
+    const autoApply = within(rulePanel).getByRole("checkbox") as HTMLInputElement;
+    await waitFor(() => expect(autoApply.checked).toBe(true));
+    expect(within(rulePanel).getByText("読み込み時に全解除")).toBeInTheDocument();
+
+    const status = screen.getByLabelText("チェックボックス状態");
+    expect(within(status).getByText("3")).toBeInTheDocument();
+    expect(within(status).getByText("1")).toBeInTheDocument();
+  });
 });
