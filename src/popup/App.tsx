@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { getSettings } from "../storage";
 import { resetRecoveryIndicator } from "./popupChrome";
-import type { Tool } from "./popupHelpers";
+import type { ExtensionSettings } from "../extensionTypes";
+import type { ActiveTab, Tool } from "./popupHelpers";
 import { useActiveTab } from "./hooks/useActiveTab";
 import { useCheckbox } from "./hooks/useCheckbox";
 import { useItemSender } from "./hooks/useItemSender";
@@ -15,22 +16,37 @@ export const App = () => {
   const checkbox = useCheckbox({ tab, setError });
   const itemSender = useItemSender({ tab, setError });
 
+  const syncNotificationSetting = async () => {
+    const settings = await getSettings();
+    itemSender.syncNotificationSetting(settings.pointRecoveryNotificationEnabled);
+    return settings;
+  };
+
+  const refreshActiveTab = async () => refreshTab();
+
+  const clearPopupState = () => {
+    checkbox.clearCheckboxState();
+    itemSender.clearItemState();
+  };
+
+  const syncCheckboxState = async (settings: ExtensionSettings, activeTab: ActiveTab) => {
+    checkbox.syncRuleFromSettings(settings, activeTab.host);
+    await checkbox.loadCheckboxState(activeTab);
+  };
+
   const refresh = async () => {
     setError(undefined);
 
-    const settings = await getSettings();
-    itemSender.syncNotificationSetting(settings.pointRecoveryNotificationEnabled);
+    const settings = await syncNotificationSetting();
 
-    const activeTab = await refreshTab();
+    const activeTab = await refreshActiveTab();
 
     if (!activeTab) {
-      checkbox.clearCheckboxState();
-      itemSender.clearItemState();
+      clearPopupState();
       return;
     }
 
-    checkbox.syncRuleFromSettings(settings, activeTab.host);
-    await checkbox.loadCheckboxState(activeTab);
+    await syncCheckboxState(settings, activeTab);
   };
 
   useEffect(() => {
