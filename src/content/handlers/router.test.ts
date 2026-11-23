@@ -47,14 +47,17 @@ const checkboxState: CheckboxState = {
 
 const checkboxActionResult: CheckboxActionResult = { ...checkboxState, changed: 1 };
 
+const ajaxPointStatus = { availablePoints: 10 };
+const aggregatedPointStatus = { availablePoints: 100 };
+
 const listResult: ItemCandidateListResult = {
   candidates: [],
-  pointStatus: { availablePoints: 100 }
+  pointStatus: aggregatedPointStatus
 };
 
 const candidateResult = {
   candidates: listResult.candidates,
-  ajaxPointStatus: listResult.pointStatus
+  ajaxPointStatus
 };
 
 describe("content router", () => {
@@ -120,9 +123,13 @@ describe("content router", () => {
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
     expect(listItemCandidates).toHaveBeenCalledTimes(1);
     expect(getPointStatus).toHaveBeenCalledTimes(1);
-    expect(getPointStatus).toHaveBeenCalledWith(listResult.pointStatus);
+    expect(getPointStatus).toHaveBeenCalledWith(ajaxPointStatus);
     expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ feature: "point-recovery", type: "observed" })
+      expect.objectContaining({
+        feature: "point-recovery",
+        type: "observed",
+        snapshot: expect.objectContaining({ availablePoints: 100 })
+      })
     );
   });
 
