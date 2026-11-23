@@ -13,6 +13,15 @@ export const runItemSendInMainWorld = async (
       // (domUtils.ts 等) を import 参照できない。以下の DOM 操作関数は意図的に
       // func 内に残している。count は呼び出し側 (sendItem) で事前に
       // クランプ済みの前提のため、ここでの clamp 再定義は不要。
+      // セレクタ対応表 (ツイキャス側変更時は両方を直す。共有は技術的に不可):
+      // 送信ボタン: ここ `#tw-item-window-data ... #messagelink` 系
+      //   <=> 候補抽出 `src/features/itemSender/itemCandidates.ts` の
+      //   `.tw-item-list*` / `a[href^="javascript:giftItem("]` (一覧側。送信画面ではない)
+      // 不足文言の監視域: ここ `#tw-item-window-data` / `.tw-snackbar`
+      //   <=> 候補側のポイント表示は `getPointStatusFromDocument` が別途読む
+      // アイテム特定: ここ `a[href*="giftItem("]` + itemId 部分一致
+      //   <=> 候補側 `parseGiftItemCall` の `giftItem('user','item',bool)` 完全一致
+      // 無効判定: ここ `isDisabledElement` <=> `src/features/dom/domUtils.ts` の同名関数
       const sendButtonTimeoutMs = 10000;
       const sendButtonPollMs = 100;
       const sendDelayMs = 300;
@@ -165,44 +174,57 @@ export const runItemSendInMainWorld = async (
         return false;
       };
 
-      // sendItem 側で clampItemSendCount 済みの値を前提とする。
-      const count = sendRequest.count;
-      let sent = 0;
-      let stoppedReason: string | undefined;
-
-      for (let index = 0; index < count; index += 1) {
+      const sendSingleItem = async (isLast: boolean): Promise<string | undefined> => {
         const opened = await openGiftWindow();
 
         if (!opened) {
-          stoppedReason = "giftItem が見つからず、アイテム送信画面を開けませんでした";
-          break;
+          return "giftItem が見つからず、アイテム送信画面を開けませんでした";
         }
 
         const sendReadyState = await waitForSendReadyState();
 
         if (sendReadyState.type === "insufficient-points") {
-          stoppedReason = insufficientPointsMessage;
-          break;
+          return insufficientPointsMessage;
         }
 
         if (sendReadyState.type === "timeout") {
-          stoppedReason = "ポイント送信ボタンが表示されませんでした";
-          break;
+          return "ポイント送信ボタンが表示されませんでした";
         }
 
         pressElement(sendReadyState.button);
-        sent += 1;
 
-        if (index < count - 1) {
+        if (!isLast) {
           await wait(sendDelayMs);
         }
-      }
 
-      return {
-        requested: count,
-        sent,
-        stoppedReason
+        return undefined;
       };
+
+      // sendItem 側で clampItemSendCount 済みの値を前提とする。
+      const sendAllItems = async (): Promise<ItemSendResult> => {
+        const count = sendRequest.count;
+        let sent = 0;
+        let stoppedReason: string | undefined;
+
+        for (let index = 0; index < count; index += 1) {
+          const stopped = await sendSingleItem(index === count - 1);
+
+          if (stopped !== undefined) {
+            stoppedReason = stopped;
+            break;
+          }
+
+          sent += 1;
+        }
+
+        return {
+          requested: count,
+          sent,
+          stoppedReason
+        };
+      };
+
+      return sendAllItems();
     }
   });
 
