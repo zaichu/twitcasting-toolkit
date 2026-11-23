@@ -342,7 +342,7 @@ const toItemCandidates = (data: EmbeddedItemBoxData, userId: string): ItemCandid
   }
 };
 
-export const getEmbeddedItemBoxCandidates = (): ItemCandidate[] => {
+const getEmbeddedItemBoxCandidates = (): ItemCandidate[] => {
   const candidates: ItemCandidate[] = [];
 
   for (const call of readEmbeddedItemBoxCalls(document)) {
