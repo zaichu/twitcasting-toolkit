@@ -1,6 +1,5 @@
 import type {
   ItemCandidate,
-  ItemCandidateListResult,
   PointStatus
 } from "../../extensionTypes";
 import { isDisabledElement } from "../dom/domUtils";
@@ -518,30 +517,37 @@ const getAllItemCandidates = (): ItemCandidate[] => {
   return domCandidates.length > 0 ? domCandidates : getEmbeddedItemBoxCandidates();
 };
 
-export const listItemCandidates = async (): Promise<ItemCandidateListResult> => {
-  const [ajaxResult, accountPointStatus] = await Promise.all([
-    getAjaxItemListCandidates(),
-    getAccountPointStatus()
-  ]);
+export const listItemCandidates = async (): Promise<{
+  candidates: ItemCandidate[];
+  ajaxPointStatus?: PointStatus;
+}> => {
+  const ajaxResult = await getAjaxItemListCandidates();
   const candidates = (
     ajaxResult.candidates.length > 0 ? ajaxResult.candidates : getAllItemCandidates()
   ).slice(0, 80);
+
+  return {
+    candidates,
+    ajaxPointStatus: ajaxResult.pointStatus
+  };
+};
+
+export const getPointStatus = async (
+  ajaxPointStatus?: PointStatus
+): Promise<PointStatus | undefined> => {
+  const accountPointStatus = await getAccountPointStatus();
   const fallbackPointsRoot: ParentNode =
     document.querySelector<HTMLElement>("#tw-item-window-data") ?? document;
   const documentPointStatus = getPointStatusFromDocument(fallbackPointsRoot);
   const availablePoints =
-    ajaxResult.pointStatus?.availablePoints ??
+    ajaxPointStatus?.availablePoints ??
     documentPointStatus?.availablePoints ??
     getAvailablePointsFromEmbeddedScripts();
-  const pointStatus = mergePointStatus(
+
+  return mergePointStatus(
     { availablePoints },
     accountPointStatus,
-    ajaxResult.pointStatus,
+    ajaxPointStatus,
     documentPointStatus
   );
-
-  return {
-    candidates,
-    pointStatus
-  };
 };

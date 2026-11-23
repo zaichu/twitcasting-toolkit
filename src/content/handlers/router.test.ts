@@ -6,7 +6,7 @@ import type {
   ItemCandidateListResult
 } from "../../extensionTypes";
 import { getCheckboxState, runCheckboxAction } from "../../features/checkbox/checkboxTools";
-import { listItemCandidates } from "../../features/itemSender/itemSender";
+import { getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
 import { handleMessage } from "./router";
 
 vi.mock("../../features/checkbox/checkboxTools", () => ({
@@ -16,6 +16,7 @@ vi.mock("../../features/checkbox/checkboxTools", () => ({
 
 vi.mock("../../features/itemSender/itemSender", () => ({
   getLoggedInUserId: vi.fn(),
+  getPointStatus: vi.fn(),
   listItemCandidates: vi.fn()
 }));
 
@@ -51,6 +52,11 @@ const listResult: ItemCandidateListResult = {
   pointStatus: { availablePoints: 100 }
 };
 
+const candidateResult = {
+  candidates: listResult.candidates,
+  ajaxPointStatus: listResult.pointStatus
+};
+
 describe("content router", () => {
   beforeEach(() => {
     chromeMock.storage.sync.get.mockReset().mockResolvedValue({});
@@ -59,7 +65,8 @@ describe("content router", () => {
     chromeMock.runtime.sendMessage.mockReset().mockResolvedValue(undefined);
     vi.mocked(getCheckboxState).mockReset().mockReturnValue(checkboxState);
     vi.mocked(runCheckboxAction).mockReset().mockReturnValue(checkboxActionResult);
-    vi.mocked(listItemCandidates).mockReset().mockResolvedValue(listResult);
+    vi.mocked(listItemCandidates).mockReset().mockResolvedValue(candidateResult);
+    vi.mocked(getPointStatus).mockReset().mockResolvedValue(listResult.pointStatus);
   });
 
   it("checkbox:get-state を同期で応答し false を返す", () => {
@@ -112,6 +119,8 @@ describe("content router", () => {
     expect(handleMessage(message, sender, sendResponse)).toBe(true);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
     expect(listItemCandidates).toHaveBeenCalledTimes(1);
+    expect(getPointStatus).toHaveBeenCalledTimes(1);
+    expect(getPointStatus).toHaveBeenCalledWith(listResult.pointStatus);
     expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ feature: "point-recovery", type: "observed" })
     );
@@ -169,6 +178,7 @@ describe("content router", () => {
       expect(handleMessage(message, sender, sendResponse)).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
       expect(listItemCandidates).not.toHaveBeenCalled();
+      expect(getPointStatus).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
@@ -188,6 +198,7 @@ describe("content router", () => {
       expect(handleMessage(message, sender, sendResponse)).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
       expect(listItemCandidates).not.toHaveBeenCalled();
+      expect(getPointStatus).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
@@ -206,6 +217,7 @@ describe("content router", () => {
       expect(handleMessage(message, sender, sendResponse)).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
       expect(listItemCandidates).not.toHaveBeenCalled();
+      expect(getPointStatus).not.toHaveBeenCalled();
       expect(getCheckboxState).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
