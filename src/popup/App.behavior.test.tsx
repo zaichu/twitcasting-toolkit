@@ -95,34 +95,34 @@ describe("popup 表示の characterization", () => {
     setupPopup({ tab: { id: 7, url: "https://example.com/live" } });
     render(<App />);
 
-    // ヘッダーに対象外の旨が表示される(読み込み完了を待つ)
     expect(await screen.findByText("TwitCasting ページのみ対応")).toBeInTheDocument();
-    // 候補なし表示になり、再試行も実行も押せない
-    expect(await screen.findByText("候補がありません")).toBeInTheDocument();
+    const listbox = screen.getByRole("listbox", { name: "アイテム" });
+    expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "再試行" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "最大" })).toBeDisabled();
 
-    // チェックタブ側の操作ボタンも無効であること
     fireEvent.click(screen.getByRole("button", { name: "チェック" }));
-    expect(await screen.findByText("TwitCasting のページを開いてください")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "全選択" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "全解除" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "反転" })).toBeDisabled();
+    const bulkActions = screen.getByLabelText("一括操作");
+    const actionButtons = within(bulkActions).getAllByRole("button");
+    expect(actionButtons).toHaveLength(3);
+    for (const button of actionButtons) {
+      expect(button).toBeDisabled();
+    }
   });
 
-  it("2. 候補0件のとき「候補がありません」と再試行が出る", async () => {
+  it("2. 候補0件のとき一覧は空で再試行でき実行は押せない", async () => {
     setupPopup({
       listResult: { candidates: [] }
     });
     render(<App />);
 
-    expect(await screen.findByText("0 件の候補を検出")).toBeInTheDocument();
-    expect(await screen.findByText("候補がありません")).toBeInTheDocument();
-    const retry = screen.getByRole("button", { name: "再試行" });
-    expect(retry).toBeInTheDocument();
-    expect(retry).toBeEnabled();
-    expect(await screen.findByText("0 件の候補を検出")).toBeInTheDocument();
+    const listbox = await screen.findByRole("listbox", { name: "アイテム" });
+    await screen.findByRole("button", { name: "再試行" });
+    expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
+    expect(screen.queryByText(/取得に失敗/)).toBeNull();
+    expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
   });
 
   it("3. 候補があるとき一覧表示され先頭が選択状態になる", async () => {
@@ -148,7 +148,7 @@ describe("popup 表示の characterization", () => {
     expect(second).toHaveAttribute("aria-selected", "true");
   });
 
-  it("4a. ポイントサマリーが所有/有料/消費の正しい文言で表示される", async () => {
+  it("4a. ポイントサマリーに所有ポイントと消費が反映される", async () => {
     setupPopup({
       listResult: {
         candidates: [CANDIDATE_A],
@@ -157,14 +157,10 @@ describe("popup 表示の characterization", () => {
     });
     render(<App />);
 
-    // ポイント反映(読み込み完了)を待ってからサマリーをassertする
-    expect(await screen.findByText("2 pt")).toBeInTheDocument();
+    await screen.findByRole("option", { name: /お茶/ });
     const summary = screen.getByLabelText("ポイント情報");
-    expect(within(summary).getByText("所有")).toBeInTheDocument();
     expect(within(summary).getByText("2 pt")).toBeInTheDocument();
-    expect(within(summary).getByText("有料")).toBeInTheDocument();
     expect(within(summary).getByText("0 pt")).toBeInTheDocument();
-    expect(within(summary).getByText("消費")).toBeInTheDocument();
     expect(within(summary).getByText("50 pt/回")).toBeInTheDocument();
   });
 

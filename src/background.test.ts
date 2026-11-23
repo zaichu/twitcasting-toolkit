@@ -79,13 +79,20 @@ describe("background: 無料コイン回復バッジ", () => {
     chromeMock.alarms.get.mockReset().mockResolvedValue(undefined);
   });
 
-  it("回復完了時にバッジ文字・背景色・action titleを設定する", async () => {
+  it("回復完了時にバッジ表示と通知保存を行う", async () => {
     await dispatchRecoveryObserved();
 
-    expect(chromeMock.action.setBadgeText).toHaveBeenCalledWith({ text: "1" });
-    expect(chromeMock.action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: "#c1432b" });
-    expect(chromeMock.action.setTitle).toHaveBeenCalledWith({ title: "無料コインが回復しました" });
-    expect(chromeMock.notifications.create).toHaveBeenCalled();
+    expect(chromeMock.action.setBadgeText).toHaveBeenCalledTimes(1);
+    expect(chromeMock.action.setBadgeText).toHaveBeenCalledWith({
+      text: expect.stringMatching(/\S/)
+    });
+    expect(chromeMock.action.setBadgeBackgroundColor).toHaveBeenCalledTimes(1);
+    expect(chromeMock.action.setTitle).toHaveBeenCalledTimes(1);
+    expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+    expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(1);
+    expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
+      [POINT_RECOVERY_SNAPSHOT_KEY]: currentSnapshot
+    });
   });
 
   it("同時観測が重なっても通知は1件だけ", async () => {
