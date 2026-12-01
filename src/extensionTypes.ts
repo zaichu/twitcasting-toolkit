@@ -44,6 +44,7 @@ export type PointStatus = {
 export type ItemCandidateListResult = {
   candidates: ItemCandidate[];
   pointStatus?: PointStatus;
+  error?: string;
 };
 
 export type ItemSendRequest = {

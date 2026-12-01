@@ -125,6 +125,17 @@ describe("popup 表示の characterization", () => {
     expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
   });
 
+  it("2b. 候補取得が失敗応答のときエラー表示し再試行できる", async () => {
+    setupPopup({
+      listResult: { candidates: [], error: "一覧の取得に失敗しました" }
+    });
+    render(<App />);
+
+    expect(await screen.findByText(/アイテム候補の取得に失敗しました/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
+  });
+
   it("3. 候補があるとき一覧表示され先頭が選択状態になる", async () => {
     setupPopup({
       listResult: {
@@ -235,6 +246,45 @@ describe("popup 表示の characterization", () => {
     expect((screen.getByRole("checkbox", { name: /無料コイン回復通知/ }) as HTMLInputElement).checked).toBe(
       true
     );
+  });
+
+  it("6b. 通知トグルの保存に失敗するとエラー表示し元に戻る", async () => {
+    setupPopup({
+      settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: false },
+      listResult: { candidates: [] }
+    });
+    chromeMock.storage.sync.set.mockRejectedValue(new Error("quota exceeded"));
+    render(<App />);
+
+    const toggle = (await screen.findByRole("checkbox", {
+      name: /無料コイン回復通知/
+    })) as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(false));
+
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText("通知設定の保存に失敗しました。")).toBeInTheDocument();
+    await waitFor(() => expect(toggle.checked).toBe(false));
+  });
+
+  it("9b. 自動適用トグルの保存に失敗するとエラー表示し元に戻る", async () => {
+    setupPopup({
+      settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: true },
+      listResult: { candidates: [] }
+    });
+    chromeMock.storage.sync.set.mockRejectedValue(new Error("quota exceeded"));
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+
+    const rulePanel = await screen.findByLabelText("サイト別自動適用");
+    const autoApply = within(rulePanel).getByRole("checkbox") as HTMLInputElement;
+    expect(autoApply.checked).toBe(false);
+
+    fireEvent.click(autoApply);
+
+    expect(await screen.findByText("自動適用の設定の保存に失敗しました。")).toBeInTheDocument();
+    await waitFor(() => expect(autoApply.checked).toBe(false));
   });
 
   it("7a. 回数の初期値は1で「最大」ボタンで所持ポイントから算出された回数が入る", async () => {

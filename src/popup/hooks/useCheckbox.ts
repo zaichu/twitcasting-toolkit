@@ -71,8 +71,16 @@ export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
       return;
     }
 
+    const previousRule = checkboxRule;
     setCheckboxRule(nextRule);
-    await saveCheckboxRule(tab.host, nextRule);
+
+    try {
+      await saveCheckboxRule(tab.host, nextRule);
+    } catch {
+      setCheckboxRule(previousRule);
+      setError("自動適用の設定の保存に失敗しました。");
+      return;
+    }
 
     if (nextRule.autoApply) {
       try {

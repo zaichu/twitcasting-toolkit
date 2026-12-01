@@ -6,7 +6,7 @@ import type {
   ItemCandidateListResult
 } from "../../extensionTypes";
 import { getCheckboxState, runCheckboxAction } from "../../features/checkbox/checkboxTools";
-import { getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
+import { getAccountPointStatus, getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
 import { handleMessage } from "./router";
 
 vi.mock("../../features/checkbox/checkboxTools", () => ({
@@ -15,6 +15,7 @@ vi.mock("../../features/checkbox/checkboxTools", () => ({
 }));
 
 vi.mock("../../features/itemSender/itemSender", () => ({
+  getAccountPointStatus: vi.fn(),
   getLoggedInUserId: vi.fn(),
   getPointStatus: vi.fn(),
   listItemCandidates: vi.fn()
@@ -69,6 +70,7 @@ describe("content router", () => {
     vi.mocked(getCheckboxState).mockReset().mockReturnValue(checkboxState);
     vi.mocked(runCheckboxAction).mockReset().mockReturnValue(checkboxActionResult);
     vi.mocked(listItemCandidates).mockReset().mockResolvedValue(candidateResult);
+    vi.mocked(getAccountPointStatus).mockReset().mockResolvedValue(undefined);
     vi.mocked(getPointStatus).mockReset().mockResolvedValue(listResult.pointStatus);
   });
 
@@ -123,7 +125,7 @@ describe("content router", () => {
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
     expect(listItemCandidates).toHaveBeenCalledTimes(1);
     expect(getPointStatus).toHaveBeenCalledTimes(1);
-    expect(getPointStatus).toHaveBeenCalledWith(ajaxPointStatus);
+    expect(getPointStatus).toHaveBeenCalledWith(ajaxPointStatus, expect.any(Promise));
     expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         feature: "point-recovery",
@@ -133,6 +135,54 @@ describe("content router", () => {
     );
   });
 
+  it("item-sender:list は list の解決を待たずにポイント取得を開始する", async () => {
+    let resolveList!: (value: typeof candidateResult) => void;
+    vi.mocked(listItemCandidates).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveList = resolve;
+      })
+    );
+    const sendResponse = vi.fn();
+    const message: ExtensionMessage = { feature: "item-sender", type: "list" };
+
+    expect(handleMessage(message, sender, sendResponse)).toBe(true);
+    expect(getAccountPointStatus).toHaveBeenCalledTimes(1);
+    expect(sendResponse).not.toHaveBeenCalled();
+
+    resolveList(candidateResult);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
+  });
+
+  it("item-sender:list が失敗しても空で応答する", async () => {
+    vi.mocked(listItemCandidates).mockRejectedValueOnce(new Error("list failed"));
+    const sendResponse = vi.fn();
+    const message: ExtensionMessage = { feature: "item-sender", type: "list" };
+
+    expect(handleMessage(message, sender, sendResponse)).toBe(true);
+    await vi.waitFor(() =>
+      expect(sendResponse).toHaveBeenCalledWith({
+        candidates: [],
+        pointStatus: undefined,
+        error: "一覧の取得に失敗しました"
+      })
+    );
+    expect(chromeMock.runtime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("item-sender:ポイント取得が失敗しても空で応答する", async () => {
+    vi.mocked(getPointStatus).mockRejectedValueOnce(new Error("point failed"));
+    const sendResponse = vi.fn();
+    const message: ExtensionMessage = { feature: "item-sender", type: "list" };
+
+    expect(handleMessage(message, sender, sendResponse)).toBe(true);
+    await vi.waitFor(() =>
+      expect(sendResponse).toHaveBeenCalledWith({
+        candidates: [],
+        pointStatus: undefined,
+        error: "一覧の取得に失敗しました"
+      })
+    );
+  });
   it("未知の feature には応答せず false を返す", () => {
     const sendResponse = vi.fn();
     const message = { feature: "unknown", type: "unknown" } as unknown as ExtensionMessage;

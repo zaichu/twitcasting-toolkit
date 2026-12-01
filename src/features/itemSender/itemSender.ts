@@ -11,13 +11,14 @@ import { getPointStatusFromDocument, mergePointStatus } from "./pointStatus";
 export { getElementLabel, getLoggedInUserId, parseGiftItemCall } from "./itemCandidates";
 
 const ACCOUNT_POINT_STATUS_TIMEOUT_MS = 5000;
+const ITEM_LIST_FETCH_TIMEOUT_MS = 5000;
 
 type AjaxItemListResult = {
   candidates: ItemCandidate[];
   pointStatus?: PointStatus;
 };
 
-const getAccountPointStatus = async (): Promise<PointStatus | undefined> => {
+export const getAccountPointStatus = async (): Promise<PointStatus | undefined> => {
   const userId = getLoggedInUserId();
 
   if (!userId) {
@@ -61,12 +62,18 @@ const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
   params.set("c", "sendgift");
   params.set("tuser", userId);
 
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    controller.abort();
+  }, ITEM_LIST_FETCH_TIMEOUT_MS);
+
   try {
     const response = await fetch(`/gearajax.php?${params.toString()}`, {
       credentials: "include",
       headers: {
         "X-Requested-With": "XMLHttpRequest"
-      }
+      },
+      signal: controller.signal
     });
 
     if (!response.ok) {
@@ -93,6 +100,8 @@ const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
     };
   } catch {
     return { candidates: [] };
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 };
 
@@ -112,9 +121,10 @@ export const listItemCandidates = async (): Promise<{
 };
 
 export const getPointStatus = async (
-  ajaxPointStatus?: PointStatus
+  ajaxPointStatus?: PointStatus,
+  accountPromise?: Promise<PointStatus | undefined>
 ): Promise<PointStatus | undefined> => {
-  const accountPointStatus = await getAccountPointStatus();
+  const accountPointStatus = await (accountPromise ?? getAccountPointStatus());
   const fallbackPointsRoot: ParentNode =
     document.querySelector<HTMLElement>("#tw-item-window-data") ?? document;
   const documentPointStatus = getPointStatusFromDocument(fallbackPointsRoot);
