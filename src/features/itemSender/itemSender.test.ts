@@ -894,6 +894,39 @@ describe("itemSender", () => {
     });
   });
 
+  it("ignores broken embedded JSON without throwing", async () => {
+    document.body.innerHTML = `
+      <script>
+        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
+          "c:studying777",
+          null,
+          "https://frontendapi.twitcasting.tv",
+          {"items": [{"item_id": }
+        );
+      </script>
+    `;
+
+    await expect(listWithPoints()).resolves.toMatchObject({ candidates: [] });
+  });
+
+  it("ignores embedded calls without items without throwing", async () => {
+    document.body.innerHTML = `
+      <script>
+        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
+          "c:studying777",
+          null,
+          "https://frontendapi.twitcasting.tv",
+          {"no_items": []},
+          false,
+          false,
+          false
+        );
+      </script>
+    `;
+
+    await expect(listWithPoints()).resolves.toMatchObject({ candidates: [] });
+  });
+
   it("prefers ajax available points over document and embedded data", async () => {
     document.body.innerHTML = `
       <div id="tw-item-window-data">
