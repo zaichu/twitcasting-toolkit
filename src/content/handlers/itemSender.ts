@@ -38,7 +38,11 @@ export const handleItemSenderList: ContentMessageHandler = (_message, _sender, s
       })
     )
     .catch(() => {
-      sendResponse({ candidates: [], pointStatus: undefined });
+      sendResponse({
+        candidates: [],
+        pointStatus: undefined,
+        error: "一覧の取得に失敗しました"
+      });
     });
   return true;
 };

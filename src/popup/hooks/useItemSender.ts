@@ -56,6 +56,9 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
         feature: "item-sender",
         type: "list"
       });
+      if (result.error) {
+        throw new Error(result.error);
+      }
       setItemCandidates(result.candidates);
       setPointStatus(result.pointStatus);
       setSelectedItemIndex((currentIndex) => {

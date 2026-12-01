@@ -125,6 +125,17 @@ describe("popup 表示の characterization", () => {
     expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
   });
 
+  it("2b. 候補取得が失敗応答のときエラー表示し再試行できる", async () => {
+    setupPopup({
+      listResult: { candidates: [], error: "一覧の取得に失敗しました" }
+    });
+    render(<App />);
+
+    expect(await screen.findByText(/アイテム候補の取得に失敗しました/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
+  });
+
   it("3. 候補があるとき一覧表示され先頭が選択状態になる", async () => {
     setupPopup({
       listResult: {

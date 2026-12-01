@@ -160,7 +160,11 @@ describe("content router", () => {
 
     expect(handleMessage(message, sender, sendResponse)).toBe(true);
     await vi.waitFor(() =>
-      expect(sendResponse).toHaveBeenCalledWith({ candidates: [], pointStatus: undefined })
+      expect(sendResponse).toHaveBeenCalledWith({
+        candidates: [],
+        pointStatus: undefined,
+        error: "一覧の取得に失敗しました"
+      })
     );
     expect(chromeMock.runtime.sendMessage).not.toHaveBeenCalled();
   });
@@ -172,7 +176,11 @@ describe("content router", () => {
 
     expect(handleMessage(message, sender, sendResponse)).toBe(true);
     await vi.waitFor(() =>
-      expect(sendResponse).toHaveBeenCalledWith({ candidates: [], pointStatus: undefined })
+      expect(sendResponse).toHaveBeenCalledWith({
+        candidates: [],
+        pointStatus: undefined,
+        error: "一覧の取得に失敗しました"
+      })
     );
   });
   it("未知の feature には応答せず false を返す", () => {
