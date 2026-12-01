@@ -16,6 +16,16 @@ export const applyCheckboxRule = async (): Promise<CheckboxActionResult> => {
   return runCheckboxAction(rule.action);
 };
 
+export const applyCheckboxRuleOnLoad = async (): Promise<void> => {
+  const rule = await getCheckboxRule(window.location.host);
+
+  if (!rule?.autoApply) {
+    return;
+  }
+
+  runCheckboxAction(rule.action);
+};
+
 type CheckboxRunMessage = Extract<ExtensionMessage, { feature: "checkbox"; type: "run" }>;
 
 export const handleCheckboxGetState: ContentMessageHandler = (_message, _sender, sendResponse) => {

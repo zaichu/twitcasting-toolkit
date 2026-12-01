@@ -1,9 +1,9 @@
 import { getLoggedInUserId } from "./features/itemSender/itemSender";
-import { applyCheckboxRule } from "./content/handlers/checkbox";
+import { applyCheckboxRuleOnLoad } from "./content/handlers/checkbox";
 import { handleMessage } from "./content/handlers/router";
 import { getStoredLoggedInUserId, saveLoggedInUserId } from "./storage";
 
-const saveLoggedInUserIdIfPresent = async (): Promise<void> => {
+export const saveLoggedInUserIdIfPresent = async (): Promise<void> => {
   const userId = getLoggedInUserId();
 
   if (!userId) {
@@ -20,7 +20,7 @@ const saveLoggedInUserIdIfPresent = async (): Promise<void> => {
 chrome.runtime.onMessage.addListener(handleMessage);
 
 const runOnLoad = (): void => {
-  void applyCheckboxRule();
+  void applyCheckboxRuleOnLoad();
   void saveLoggedInUserIdIfPresent();
 };
 

@@ -115,4 +115,48 @@ describe("runItemSendInMainWorld", () => {
       stoppedReason: "必要なポイントが不足しています。"
     });
   });
+
+  it("ボタンが出ないまま制限時間を過ぎるとタイムアウト理由を返す", async () => {
+    vi.useFakeTimers();
+
+    try {
+      stubGiftItem();
+      setupScripting((options) => options.func(options.args[0]));
+
+      const pending = runItemSendInMainWorld(TAB_ID, {
+        userId: "caster",
+        itemId: "item1",
+        count: 1
+      });
+      await vi.advanceTimersByTimeAsync(11_000);
+
+      await expect(pending).resolves.toEqual({
+        requested: 1,
+        sent: 0,
+        stoppedReason: "ポイント送信ボタンが表示されませんでした"
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("途中で開けなくなったら送れた分だけ数えて止まった理由を返す", async () => {
+    (window as unknown as { giftItem?: unknown }).giftItem = vi.fn(() => {
+      delete (window as unknown as { giftItem?: unknown }).giftItem;
+    });
+    placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, {
+      userId: "caster",
+      itemId: "item1",
+      count: 2
+    });
+
+    expect(result).toEqual({
+      requested: 2,
+      sent: 1,
+      stoppedReason: "giftItem が見つからず、アイテム送信画面を開けませんでした"
+    });
+  });
 });

@@ -5,13 +5,18 @@ import {
   SETTINGS_KEY
 } from "./extensionTypes";
 import {
+  getCheckboxRule,
   getPointRecoverySnapshot,
+  getSettings,
   getStoredLoggedInUserId,
   isCheckboxRule,
   isPointRecoveryNotificationEnabled,
   normalizeSettings,
+  saveCheckboxRule,
   saveLoggedInUserId,
-  savePointRecoverySnapshot
+  savePointRecoveryNotificationEnabled,
+  savePointRecoverySnapshot,
+  saveSettings
 } from "./storage";
 
 const chromeMock = {
@@ -67,6 +72,119 @@ describe("storage Facade", () => {
     });
   });
 
+  describe("settings round-trip", () => {
+    it("未保存時は既定値を返す", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({});
+      await expect(getSettings()).resolves.toEqual({
+        checkboxRules: {},
+        pointRecoveryNotificationEnabled: true
+      });
+    });
+
+    it("保存した設定をそのまま読み戻せる", async () => {
+      const settings = {
+        checkboxRules: { "twitcasting.tv": { autoApply: true, action: "check" as const } },
+        pointRecoveryNotificationEnabled: false
+      };
+      chromeMock.storage.sync.get.mockResolvedValue({ [SETTINGS_KEY]: settings });
+      await expect(getSettings()).resolves.toEqual(settings);
+    });
+
+    it("正しいキーで保存する", async () => {
+      const settings = {
+        checkboxRules: {},
+        pointRecoveryNotificationEnabled: true
+      };
+      await saveSettings(settings);
+      expect(chromeMock.storage.sync.set).toHaveBeenCalledWith({ [SETTINGS_KEY]: settings });
+    });
+  });
+
+  describe("checkbox rule storage", () => {
+    it("他ホストのルールを消さずに追加する", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({
+        [SETTINGS_KEY]: {
+          checkboxRules: { "other.example": { autoApply: true, action: "uncheck" } },
+          pointRecoveryNotificationEnabled: true
+        }
+      });
+
+      await saveCheckboxRule("twitcasting.tv", { autoApply: true, action: "check" });
+
+      expect(chromeMock.storage.sync.set).toHaveBeenCalledWith({
+        [SETTINGS_KEY]: {
+          checkboxRules: {
+            "other.example": { autoApply: true, action: "uncheck" },
+            "twitcasting.tv": { autoApply: true, action: "check" }
+          },
+          pointRecoveryNotificationEnabled: true
+        }
+      });
+    });
+
+    it("同じホストのルールを上書きする", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({
+        [SETTINGS_KEY]: {
+          checkboxRules: { "twitcasting.tv": { autoApply: false, action: "check" } },
+          pointRecoveryNotificationEnabled: true
+        }
+      });
+
+      await saveCheckboxRule("twitcasting.tv", { autoApply: true, action: "uncheck" });
+
+      expect(chromeMock.storage.sync.set).toHaveBeenCalledWith({
+        [SETTINGS_KEY]: expect.objectContaining({
+          checkboxRules: { "twitcasting.tv": { autoApply: true, action: "uncheck" } }
+        })
+      });
+    });
+
+    it("保存したルールを読み戻せる", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({
+        [SETTINGS_KEY]: {
+          checkboxRules: { "twitcasting.tv": { autoApply: true, action: "check" } },
+          pointRecoveryNotificationEnabled: true
+        }
+      });
+      await expect(getCheckboxRule("twitcasting.tv")).resolves.toEqual({
+        autoApply: true,
+        action: "check"
+      });
+    });
+
+    it("未保存のホストは undefined を返す", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({});
+      await expect(getCheckboxRule("twitcasting.tv")).resolves.toBeUndefined();
+    });
+
+    it("保存失敗を呼び出し元に伝える", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({});
+      chromeMock.storage.sync.set.mockRejectedValueOnce(new Error("quota exceeded"));
+      await expect(
+        saveCheckboxRule("twitcasting.tv", { autoApply: true, action: "check" })
+      ).rejects.toThrow("quota exceeded");
+    });
+  });
+
+  describe("point recovery notification setting storage", () => {
+    it("チェックボックスのルールを消さずに保存する", async () => {
+      chromeMock.storage.sync.get.mockResolvedValue({
+        [SETTINGS_KEY]: {
+          checkboxRules: { "twitcasting.tv": { autoApply: true, action: "check" } },
+          pointRecoveryNotificationEnabled: true
+        }
+      });
+
+      await savePointRecoveryNotificationEnabled(false);
+
+      expect(chromeMock.storage.sync.set).toHaveBeenCalledWith({
+        [SETTINGS_KEY]: {
+          checkboxRules: { "twitcasting.tv": { autoApply: true, action: "check" } },
+          pointRecoveryNotificationEnabled: false
+        }
+      });
+    });
+  });
   describe("isPointRecoveryNotificationEnabled", () => {
     it("未設定・不正値は true(既定で通知する)", async () => {
       chromeMock.storage.sync.get.mockResolvedValue({});

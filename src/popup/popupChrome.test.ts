@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sendToTab } from "./popupChrome";
+import { getActiveTab, sendToTab } from "./popupChrome";
 
 const MESSAGE = { feature: "checkbox", type: "get-state" } as const;
 
@@ -68,5 +68,48 @@ describe("sendToTab", () => {
     });
     await expect(sendToTab(123, MESSAGE)).rejects.toBe(failure);
     expect(executeScriptMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("getActiveTab", () => {
+  const setupQuery = (tabs: unknown[]) => {
+    const queryMock = vi.fn(async () => tabs);
+    vi.stubGlobal("chrome", { tabs: { query: queryMock } });
+    return queryMock;
+  };
+
+  it("タブが無ければ undefined を返す", async () => {
+    setupQuery([]);
+    await expect(getActiveTab()).resolves.toBeUndefined();
+  });
+
+  it("id が無ければ undefined を返す", async () => {
+    setupQuery([{ url: "https://twitcasting.tv/caster123", active: true }]);
+    await expect(getActiveTab()).resolves.toBeUndefined();
+  });
+
+  it("url が無ければ undefined を返す", async () => {
+    setupQuery([{ id: 7, active: true }]);
+    await expect(getActiveTab()).resolves.toBeUndefined();
+  });
+
+  it("TwitCasting 以外では undefined を返す", async () => {
+    setupQuery([{ id: 7, url: "https://example.com/live", active: true }]);
+    await expect(getActiveTab()).resolves.toBeUndefined();
+  });
+
+  it("https 以外では undefined を返す", async () => {
+    setupQuery([{ id: 7, url: "http://twitcasting.tv/caster123", active: true }]);
+    await expect(getActiveTab()).resolves.toBeUndefined();
+  });
+
+  it("TwitCasting のタブでは id と host を返す", async () => {
+    setupQuery([{ id: 123, url: "https://twitcasting.tv/caster123", active: true }]);
+    await expect(getActiveTab()).resolves.toEqual({ id: 123, host: "twitcasting.tv" });
+  });
+
+  it("サブドメイン付きでも id と host を返す", async () => {
+    setupQuery([{ id: 9, url: "https://live.twitcasting.tv/caster123", active: true }]);
+    await expect(getActiveTab()).resolves.toEqual({ id: 9, host: "live.twitcasting.tv" });
   });
 });
