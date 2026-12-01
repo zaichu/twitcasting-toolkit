@@ -202,12 +202,16 @@ describe("itemSender", () => {
         }
       ]
     });
-    expect(fetchMock).toHaveBeenCalledWith("/gearajax.php?c=sendgift&tuser=c%3Astudying777", {
-      credentials: "include",
-      headers: {
-        "X-Requested-With": "XMLHttpRequest"
-      }
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/gearajax.php?c=sendgift&tuser=c%3Astudying777",
+      expect.objectContaining({
+        credentials: "include",
+        headers: {
+          "X-Requested-With": "XMLHttpRequest"
+        },
+        signal: expect.any(AbortSignal)
+      })
+    );
   });
 
   it("returns available points from the TwitCasting item window", async () => {
@@ -686,6 +690,80 @@ describe("itemSender", () => {
       });
       expect(fetchMock).toHaveBeenCalledWith(
         "/zaichu6/points",
+        expect.objectContaining({
+          credentials: "include",
+          signal: expect.any(AbortSignal)
+        })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to embedded candidates when the item list fetch hangs", async () => {
+    vi.useFakeTimers();
+    document.head.innerHTML = `
+      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
+    `;
+    document.body.innerHTML = `
+      <script>
+        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
+          "c:studying777",
+          null,
+          "https://frontendapi.twitcasting.tv",
+          {
+            "available_point": 32,
+            "items": [
+              {
+                "item_id": "coin",
+                "name": "コンティニューコイン",
+                "point": 50,
+                "image_url": "/img/item_coin.png"
+              }
+            ],
+            "paid_gifts": []
+          },
+          false,
+          false,
+          false
+        );
+      </script>
+    `;
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith("/gearajax.php")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true }
+          );
+        });
+      }
+
+      return Promise.resolve(new Response("", { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const resultPromise = listWithPoints();
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await expect(resultPromise).resolves.toMatchObject({
+        pointStatus: {
+          availablePoints: 32
+        },
+        candidates: [
+          {
+            label: "コンティニューコイン 50",
+            point: 50
+          }
+        ]
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/gearajax.php?c=sendgift&tuser=c%3Astudying777",
         expect.objectContaining({
           credentials: "include",
           signal: expect.any(AbortSignal)

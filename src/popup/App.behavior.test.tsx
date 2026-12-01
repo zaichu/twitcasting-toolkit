@@ -237,6 +237,45 @@ describe("popup 表示の characterization", () => {
     );
   });
 
+  it("6b. 通知トグルの保存に失敗するとエラー表示し元に戻る", async () => {
+    setupPopup({
+      settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: false },
+      listResult: { candidates: [] }
+    });
+    chromeMock.storage.sync.set.mockRejectedValue(new Error("quota exceeded"));
+    render(<App />);
+
+    const toggle = (await screen.findByRole("checkbox", {
+      name: /無料コイン回復通知/
+    })) as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(false));
+
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText("通知設定の保存に失敗しました。")).toBeInTheDocument();
+    await waitFor(() => expect(toggle.checked).toBe(false));
+  });
+
+  it("9b. 自動適用トグルの保存に失敗するとエラー表示し元に戻る", async () => {
+    setupPopup({
+      settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: true },
+      listResult: { candidates: [] }
+    });
+    chromeMock.storage.sync.set.mockRejectedValue(new Error("quota exceeded"));
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+
+    const rulePanel = await screen.findByLabelText("サイト別自動適用");
+    const autoApply = within(rulePanel).getByRole("checkbox") as HTMLInputElement;
+    expect(autoApply.checked).toBe(false);
+
+    fireEvent.click(autoApply);
+
+    expect(await screen.findByText("自動適用の設定の保存に失敗しました。")).toBeInTheDocument();
+    await waitFor(() => expect(autoApply.checked).toBe(false));
+  });
+
   it("7a. 回数の初期値は1で「最大」ボタンで所持ポイントから算出された回数が入る", async () => {
     setupPopup({
       listResult: {

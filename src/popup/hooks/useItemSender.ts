@@ -76,8 +76,15 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   };
 
   const updatePointRecoveryNotificationEnabled = async (enabled: boolean) => {
+    const previousEnabled = pointRecoveryNotificationEnabled;
     setPointRecoveryNotificationEnabled(enabled);
-    await savePointRecoveryNotificationEnabled(enabled);
+
+    try {
+      await savePointRecoveryNotificationEnabled(enabled);
+    } catch {
+      setPointRecoveryNotificationEnabled(previousEnabled);
+      setError("通知設定の保存に失敗しました。");
+    }
   };
 
   const selectedItem = itemCandidates.find((candidate) => candidate.index === selectedItemIndex);
