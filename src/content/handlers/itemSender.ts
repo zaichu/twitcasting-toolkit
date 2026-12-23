@@ -1,5 +1,6 @@
 import type { ItemCandidateListResult, PointStatus } from "../../extensionTypes";
 import {
+  buildPointRecoverySnapshot,
   POINT_RECOVERY_FEATURE,
   POINT_RECOVERY_OBSERVED_TYPE
 } from "../../features/pointRecovery/pointRecoveryNotifier";
@@ -16,11 +17,10 @@ const notifyBackgroundOfPointRecovery = (pointStatus: PointStatus | undefined): 
     .sendMessage({
       feature: POINT_RECOVERY_FEATURE,
       type: POINT_RECOVERY_OBSERVED_TYPE,
-      snapshot: {
+      snapshot: buildPointRecoverySnapshot({
         availablePoints: pointStatus?.availablePoints,
-        hasPendingRecovery: pointRecovery !== undefined,
         remainingText: pointRecovery?.remainingText
-      }
+      })
     })
     .catch(() => {
       // background が起動していない等の失敗は無視する(次回の観測に任せる)

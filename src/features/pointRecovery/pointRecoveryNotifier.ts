@@ -58,15 +58,25 @@ export const stripHtmlToText = (html: string): string => {
     .trim();
 };
 
+export const buildPointRecoverySnapshot = ({
+  availablePoints,
+  remainingText
+}: {
+  availablePoints?: number;
+  remainingText?: string;
+}): PointRecoverySnapshot => ({
+  availablePoints,
+  hasPendingRecovery: remainingText !== undefined,
+  remainingText
+});
+
 export const parsePointRecoverySnapshotFromHtml = (html: string): PointRecoverySnapshot => {
   const text = stripHtmlToText(html);
-  const remainingText = extractPointRecoveryRemainingText(text);
 
-  return {
+  return buildPointRecoverySnapshot({
     availablePoints: parseAvailablePointsFromText(text),
-    hasPendingRecovery: remainingText !== undefined,
-    remainingText
-  };
+    remainingText: extractPointRecoveryRemainingText(text)
+  });
 };
 
 export const didPointRecoveryComplete = (
