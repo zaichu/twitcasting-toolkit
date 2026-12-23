@@ -41,11 +41,17 @@ export type PointStatus = {
   pointRecovery?: PointRecovery;
 };
 
-export type ItemCandidateListResult = {
-  candidates: ItemCandidate[];
-  pointStatus?: PointStatus;
-  error?: string;
-};
+export type ItemCandidateListResult =
+  | {
+      candidates: ItemCandidate[];
+      pointStatus?: PointStatus;
+      error?: undefined;
+    }
+  | {
+      candidates: [];
+      pointStatus?: undefined;
+      error: string;
+    };
 
 export type ItemSendRequest = {
   userId?: string;
