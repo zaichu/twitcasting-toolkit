@@ -10,12 +10,38 @@ import { getPointStatusFromDocument, mergePointStatus } from "./pointStatus";
 
 export { getElementLabel, getLoggedInUserId, parseGiftItemCall } from "./itemCandidates";
 
-const ACCOUNT_POINT_STATUS_TIMEOUT_MS = 5000;
-const ITEM_LIST_FETCH_TIMEOUT_MS = 5000;
+const FETCH_TIMEOUT_MS = 5000;
 
 type AjaxItemListResult = {
   candidates: ItemCandidate[];
   pointStatus?: PointStatus;
+};
+
+const fetchHtmlWithTimeout = async <T>(
+  url: string,
+  init: RequestInit,
+  fallback: T,
+  onOk: (html: string) => T
+): Promise<T> => {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    controller.abort();
+  }, FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+
+    if (!response.ok) {
+      return fallback;
+    }
+
+    const html = await response.text();
+    return onOk(html);
+  } catch {
+    return fallback;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 };
 
 export const getAccountPointStatus = async (): Promise<PointStatus | undefined> => {
@@ -25,30 +51,15 @@ export const getAccountPointStatus = async (): Promise<PointStatus | undefined> 
     return undefined;
   }
 
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => {
-    controller.abort();
-  }, ACCOUNT_POINT_STATUS_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`/${encodeURIComponent(userId)}/points`, {
-      credentials: "include",
-      signal: controller.signal
-    });
-
-    if (!response.ok) {
-      return undefined;
+  return fetchHtmlWithTimeout(
+    `/${encodeURIComponent(userId)}/points`,
+    { credentials: "include" },
+    undefined,
+    (html) => {
+      const parsedDocument = new DOMParser().parseFromString(html, "text/html");
+      return getPointStatusFromDocument(parsedDocument);
     }
-
-    const html = await response.text();
-    const parsedDocument = new DOMParser().parseFromString(html, "text/html");
-
-    return getPointStatusFromDocument(parsedDocument);
-  } catch {
-    return undefined;
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+  );
 };
 
 const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
@@ -62,47 +73,35 @@ const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
   params.set("c", "sendgift");
   params.set("tuser", userId);
 
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => {
-    controller.abort();
-  }, ITEM_LIST_FETCH_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`/gearajax.php?${params.toString()}`, {
+  return fetchHtmlWithTimeout<AjaxItemListResult>(
+    `/gearajax.php?${params.toString()}`,
+    {
       credentials: "include",
       headers: {
         "X-Requested-With": "XMLHttpRequest"
-      },
-      signal: controller.signal
-    });
+      }
+    },
+    { candidates: [] },
+    (html) => {
+      const parsedDocument = new DOMParser().parseFromString(html, "text/html");
+      const parsedPointStatus = getPointStatusFromDocument(parsedDocument);
+      const availablePoints =
+        parsedPointStatus?.availablePoints ?? getAvailablePointsFromEmbeddedScripts(parsedDocument);
+      const pointStatus = mergePointStatus(parsedPointStatus, { availablePoints });
 
-    if (!response.ok) {
-      return { candidates: [] };
+      if (!html.includes("tw-item-list-item")) {
+        return { candidates: [], pointStatus };
+      }
+
+      return {
+        candidates: getDomItemCandidates(parsedDocument).map((candidate, index) => ({
+          ...candidate,
+          index
+        })),
+        pointStatus
+      };
     }
-
-    const html = await response.text();
-    const parsedDocument = new DOMParser().parseFromString(html, "text/html");
-    const parsedPointStatus = getPointStatusFromDocument(parsedDocument);
-    const availablePoints =
-      parsedPointStatus?.availablePoints ?? getAvailablePointsFromEmbeddedScripts(parsedDocument);
-    const pointStatus = mergePointStatus(parsedPointStatus, { availablePoints });
-
-    if (!html.includes("tw-item-list-item")) {
-      return { candidates: [], pointStatus };
-    }
-
-    return {
-      candidates: getDomItemCandidates(parsedDocument).map((candidate, index) => ({
-        ...candidate,
-        index
-      })),
-      pointStatus
-    };
-  } catch {
-    return { candidates: [] };
-  } finally {
-    window.clearTimeout(timeoutId);
-  }
+  );
 };
 
 export const listItemCandidates = async (): Promise<{
