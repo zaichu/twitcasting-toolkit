@@ -1,11 +1,11 @@
 import type { ItemCandidate, PointStatus } from "../../extensionTypes";
 import {
   getAllItemCandidates,
-  getAvailablePointsFromEmbeddedScripts,
   getDomItemCandidates,
   getLoggedInUserId,
   getTargetUserId
 } from "./itemCandidates";
+import { getAvailablePointsFromEmbeddedScripts } from "./embeddedItemBox";
 import { getPointStatusFromDocument, mergePointStatus } from "./pointStatus";
 
 export { getElementLabel, getLoggedInUserId, parseGiftItemCall } from "./itemCandidates";
