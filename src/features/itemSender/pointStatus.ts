@@ -1,11 +1,11 @@
 import type { PointStatus } from "../../extensionTypes";
 import {
+  getNumberFromText,
   normalizeText,
   parseAvailablePointsFromText,
   parsePaidPointsFromText,
   parsePointRecoveryFromText
 } from "../point/pointText";
-import { getNumberFromText } from "./itemCandidates";
 
 export const getPointStatusFromDocument = (root: ParentNode): PointStatus | undefined => {
   const container =

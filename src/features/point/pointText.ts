@@ -91,3 +91,14 @@ export const parsePaidPointsFromText = (text: string): number | undefined => {
 
   return toNumber(match[1]);
 };
+
+export const getNumberFromText = (text: string | undefined): number | undefined => {
+  if (!text) {
+    return undefined;
+  }
+
+  const match = normalizeText(text).replace(/,/g, "").match(/\d+/);
+  const value = match ? Number(match[0]) : undefined;
+
+  return value !== undefined && Number.isFinite(value) ? value : undefined;
+};

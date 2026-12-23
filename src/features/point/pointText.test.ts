@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   extractPointRecoveryRemainingText,
+  getNumberFromText,
   parseAvailablePointsFromText,
   parsePaidPointsFromText,
   parsePointRecoveryFromText,
@@ -87,5 +88,16 @@ describe("parsePaidPointsFromText", () => {
 
   it("該当表記が無ければ undefined", () => {
     expect(parsePaidPointsFromText("ポイント")).toBeUndefined();
+  });
+});
+
+describe("getNumberFromText", () => {
+  it("テキストから最初の数値を取得する", () => {
+    expect(getNumberFromText(" 利用可能ポイント 1,200 pt ")).toBe(1200);
+  });
+
+  it("数値が無ければ undefined", () => {
+    expect(getNumberFromText("ポイントなし")).toBeUndefined();
+    expect(getNumberFromText(undefined)).toBeUndefined();
   });
 });
