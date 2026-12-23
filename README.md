@@ -87,7 +87,7 @@ npm run package:release
 
 - agent 設定は `.claude/` に一元化(Codex は `AGENTS.md` から参照)
 - ブランチ運用は `.claude/rules/03-git.md` を参照
-- skills は `shoken-webapp` を参考に、フロントエンド拡張機能開発、テスト、PR、Git 操作、セキュリティレビューに関係するものだけを同梱
+- skills は、この repo だけで使うもの(ビルドと検証の手順)を同梱
 
 ## ライセンス
 
