@@ -4,23 +4,32 @@ import {
   POINT_RECOVERY_FEATURE,
   POINT_RECOVERY_OBSERVED_TYPE
 } from "../../features/pointRecovery/pointRecoveryNotifier";
-import { getAccountPointStatus, getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
+import {
+  getAccountPointStatus,
+  getLoggedInUserId,
+  getPointStatus,
+  listItemCandidates
+} from "../../features/itemSender/itemSender";
 import type { ContentMessageHandler } from "./types";
 
 // popup 操作でポイント情報が取得できたタイミングで、その内容を background の
 // スナップショットにも反映させる。background のポイント状態確認は定期実行が
 // 基本のため、これが無いと popup を使うだけでは回復待ち検知が始まらない。
-const notifyBackgroundOfPointRecovery = (pointStatus: PointStatus | undefined): void => {
-  const pointRecovery = pointStatus?.pointRecovery;
+const notifyBackgroundOfPointRecovery = (userId: string, pointStatus: PointStatus): void => {
+  const snapshot = buildPointRecoverySnapshot({
+    userId,
+    availablePoints: pointStatus.availablePoints,
+    remainingText: pointStatus.pointRecovery?.remainingText
+  });
+  if (!snapshot) {
+    return;
+  }
 
   chrome.runtime
     .sendMessage({
       feature: POINT_RECOVERY_FEATURE,
       type: POINT_RECOVERY_OBSERVED_TYPE,
-      snapshot: buildPointRecoverySnapshot({
-        availablePoints: pointStatus?.availablePoints,
-        remainingText: pointRecovery?.remainingText
-      })
+      snapshot
     })
     .catch(() => {
       // background が起動していない等の失敗は無視する(次回の観測に任せる)
@@ -28,15 +37,19 @@ const notifyBackgroundOfPointRecovery = (pointStatus: PointStatus | undefined): 
 };
 
 export const handleItemSenderList: ContentMessageHandler = (_message, _sender, sendResponse) => {
-  const accountPromise = getAccountPointStatus();
+  const userId = getLoggedInUserId();
+  const accountPromise = getAccountPointStatus(userId);
   listItemCandidates()
-    .then(({ candidates, ajaxPointStatus }) =>
-      getPointStatus(ajaxPointStatus, accountPromise).then((pointStatus) => {
-        const result: ItemCandidateListResult = { candidates, pointStatus };
-        notifyBackgroundOfPointRecovery(pointStatus);
-        sendResponse(result);
-      })
-    )
+    .then(async ({ candidates, ajaxPointStatus }) => {
+      const pointStatus = await getPointStatus(ajaxPointStatus, accountPromise);
+      const result: ItemCandidateListResult = { candidates, pointStatus };
+      // 表示用に補ったページ上の残高だけでは回復完了を判定できない。
+      const accountStatus = await accountPromise;
+      if (userId && accountStatus) {
+        notifyBackgroundOfPointRecovery(userId, accountStatus);
+      }
+      sendResponse(result);
+    })
     .catch(() => {
       sendResponse({
         candidates: [],

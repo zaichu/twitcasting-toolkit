@@ -237,7 +237,7 @@ describe("storage Facade", () => {
 
   describe("point recovery snapshot", () => {
     it("正しいスナップショットだけ返す", async () => {
-      const snapshot = { hasPendingRecovery: true, availablePoints: 50 };
+      const snapshot = { userId: "viewer1", hasPendingRecovery: true, availablePoints: 50 };
       chromeMock.storage.local.get.mockResolvedValue({
         [POINT_RECOVERY_SNAPSHOT_KEY]: snapshot
       });
@@ -249,8 +249,15 @@ describe("storage Facade", () => {
       await expect(getPointRecoverySnapshot()).resolves.toBeUndefined();
     });
 
+    it("利用者IDがない旧形式は未保存と同じ扱いにする", async () => {
+      chromeMock.storage.local.get.mockResolvedValue({
+        [POINT_RECOVERY_SNAPSHOT_KEY]: { hasPendingRecovery: true, availablePoints: 50 }
+      });
+      await expect(getPointRecoverySnapshot()).resolves.toBeUndefined();
+    });
+
     it("正しいキーで保存する", async () => {
-      const snapshot = { hasPendingRecovery: false, availablePoints: 100 };
+      const snapshot = { userId: "viewer1", hasPendingRecovery: false, availablePoints: 100 };
       await savePointRecoverySnapshot(snapshot);
       expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
         [POINT_RECOVERY_SNAPSHOT_KEY]: snapshot

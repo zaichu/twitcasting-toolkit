@@ -6,7 +6,12 @@ import type {
   ItemCandidateListResult
 } from "../../extensionTypes";
 import { getCheckboxState, runCheckboxAction } from "../../features/checkbox/checkboxTools";
-import { getAccountPointStatus, getPointStatus, listItemCandidates } from "../../features/itemSender/itemSender";
+import {
+  getAccountPointStatus,
+  getLoggedInUserId,
+  getPointStatus,
+  listItemCandidates
+} from "../../features/itemSender/itemSender";
 import { handleMessage } from "./router";
 
 vi.mock("../../features/checkbox/checkboxTools", () => ({
@@ -70,7 +75,8 @@ describe("content router", () => {
     vi.mocked(getCheckboxState).mockReset().mockReturnValue(checkboxState);
     vi.mocked(runCheckboxAction).mockReset().mockReturnValue(checkboxActionResult);
     vi.mocked(listItemCandidates).mockReset().mockResolvedValue(candidateResult);
-    vi.mocked(getAccountPointStatus).mockReset().mockResolvedValue(undefined);
+    vi.mocked(getLoggedInUserId).mockReset().mockReturnValue("viewer1");
+    vi.mocked(getAccountPointStatus).mockReset().mockResolvedValue({ availablePoints: 80 });
     vi.mocked(getPointStatus).mockReset().mockResolvedValue(listResult.pointStatus);
   });
 
@@ -130,7 +136,36 @@ describe("content router", () => {
       expect.objectContaining({
         feature: "point-recovery",
         type: "observed",
-        snapshot: expect.objectContaining({ availablePoints: 100 })
+        snapshot: expect.objectContaining({ userId: "viewer1", availablePoints: 80 })
+      })
+    );
+  });
+
+  it.each([undefined, aggregatedPointStatus])(
+    "ポイントページが取得できなければ表示用の値が %j でも観測結果を送らない",
+    async (pointStatus) => {
+      vi.mocked(getAccountPointStatus).mockResolvedValueOnce(undefined);
+      vi.mocked(getPointStatus).mockResolvedValueOnce(pointStatus);
+      const sendResponse = vi.fn();
+      handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
+
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ candidates: [], pointStatus }));
+      expect(chromeMock.runtime.sendMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  it("残り時間だけでも取得開始時の利用者で回復待ちを伝える", async () => {
+    vi.mocked(getAccountPointStatus).mockResolvedValueOnce({
+      pointRecovery: { remainingText: "あと5分で", recoveredPoints: 100 }
+    });
+    const sendResponse = vi.fn();
+    handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
+    vi.mocked(getLoggedInUserId).mockReturnValue("viewer2");
+
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({ userId: "viewer1", hasPendingRecovery: true })
       })
     );
   });

@@ -101,6 +101,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 };
 
 export type PointRecoverySnapshot = {
+  userId: string;
   availablePoints?: number;
   hasPendingRecovery: boolean;
   remainingText?: string;
@@ -117,8 +118,12 @@ export const isPointRecoverySnapshot = (value: unknown): value is PointRecoveryS
   const snapshot = value as Partial<PointRecoverySnapshot>;
 
   return (
+    typeof snapshot.userId === "string" &&
+    snapshot.userId.length > 0 &&
     typeof snapshot.hasPendingRecovery === "boolean" &&
-    (snapshot.availablePoints === undefined || typeof snapshot.availablePoints === "number") &&
+    (snapshot.availablePoints === undefined
+      ? snapshot.hasPendingRecovery && !!snapshot.remainingText
+      : typeof snapshot.availablePoints === "number") &&
     (snapshot.remainingText === undefined || typeof snapshot.remainingText === "string")
   );
 };

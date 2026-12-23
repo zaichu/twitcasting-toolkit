@@ -28,11 +28,14 @@ describe("stripHtmlToText", () => {
   });
 });
 
+const userId = "viewer1";
+
 describe("buildPointRecoverySnapshot", () => {
   it("残り時間があれば回復待ちのスナップショットを返す", () => {
     expect(
-      buildPointRecoverySnapshot({ availablePoints: 500, remainingText: "あと1時間で" })
+      buildPointRecoverySnapshot({ userId, availablePoints: 500, remainingText: "あと1時間で" })
     ).toEqual({
+      userId,
       availablePoints: 500,
       hasPendingRecovery: true,
       remainingText: "あと1時間で"
@@ -40,7 +43,8 @@ describe("buildPointRecoverySnapshot", () => {
   });
 
   it("残り時間が無ければ回復待ちでないスナップショットを返す", () => {
-    expect(buildPointRecoverySnapshot({ availablePoints: 100 })).toEqual({
+    expect(buildPointRecoverySnapshot({ userId, availablePoints: 100 })).toEqual({
+      userId,
       availablePoints: 100,
       hasPendingRecovery: false,
       remainingText: undefined
@@ -49,10 +53,15 @@ describe("buildPointRecoverySnapshot", () => {
 });
 
 describe("parsePointRecoverySnapshotFromHtml", () => {
+  it("ポイントも残り時間もないページでは観測結果を作らない", () => {
+    expect(parsePointRecoverySnapshotFromHtml("<p>ログイン</p>", userId)).toBeUndefined();
+  });
+
   it("HTML全体からスナップショットを取得する", () => {
     const html = `<div>利用可能ポイント <b>500</b></div><div>あと1時間で600ptに回復</div>`;
 
-    expect(parsePointRecoverySnapshotFromHtml(html)).toEqual({
+    expect(parsePointRecoverySnapshotFromHtml(html, userId)).toEqual({
+      userId,
       availablePoints: 500,
       hasPendingRecovery: true,
       remainingText: "あと1時間で"
@@ -66,11 +75,11 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
       </div>
     `;
 
-    const snapshot = parsePointRecoverySnapshotFromHtml(html);
+    const snapshot = parsePointRecoverySnapshotFromHtml(html, userId);
 
-    expect(snapshot.hasPendingRecovery).toBe(true);
-    expect(snapshot.remainingText).toBeDefined();
-    expect(parseRemainingMillisecondsFromText(snapshot.remainingText ?? "")).toBe(
+    expect(snapshot?.hasPendingRecovery).toBe(true);
+    expect(snapshot?.remainingText).toBeDefined();
+    expect(parseRemainingMillisecondsFromText(snapshot?.remainingText ?? "")).toBe(
       (11 * 60 * 60 + 28 * 60) * 1000
     );
   });
@@ -78,34 +87,52 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
 
 describe("isPointRecoverySnapshot", () => {
   it("正しい形なら true", () => {
-    expect(isPointRecoverySnapshot({ hasPendingRecovery: true, availablePoints: 10 })).toBe(true);
-    expect(isPointRecoverySnapshot({ hasPendingRecovery: false })).toBe(true);
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: true, availablePoints: 10 })).toBe(true);
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: false, availablePoints: 0 })).toBe(true);
     expect(
-      isPointRecoverySnapshot({ hasPendingRecovery: true, remainingText: "あと1時間で" })
+      isPointRecoverySnapshot({ userId, hasPendingRecovery: true, remainingText: "あと1時間で" })
     ).toBe(true);
   });
 
   it("不正な形なら false", () => {
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: false })).toBe(false);
+    expect(isPointRecoverySnapshot({ userId: "", hasPendingRecovery: false, availablePoints: 10 })).toBe(false);
     expect(isPointRecoverySnapshot(undefined)).toBe(false);
     expect(isPointRecoverySnapshot({})).toBe(false);
-    expect(isPointRecoverySnapshot({ hasPendingRecovery: "yes" })).toBe(false);
-    expect(isPointRecoverySnapshot({ hasPendingRecovery: true, availablePoints: "10" })).toBe(false);
-    expect(isPointRecoverySnapshot({ hasPendingRecovery: true, remainingText: 1 })).toBe(false);
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: "yes" })).toBe(false);
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: true, availablePoints: "10" })).toBe(false);
+    expect(isPointRecoverySnapshot({ userId, hasPendingRecovery: true, remainingText: 1 })).toBe(false);
   });
 });
 
 describe("didPointRecoveryComplete", () => {
+  it("取得不能なら起動時も通常時も通知しない", () => {
+    const previous = { userId, hasPendingRecovery: true, availablePoints: 50 };
+    const unknown = { userId, hasPendingRecovery: false };
+    expect(didPointRecoveryComplete(previous, unknown)).toBe(false);
+    expect(didPointRecoveryComplete(undefined, unknown, { alwaysNotifyIfNotPending: true })).toBe(false);
+  });
+
+  it("別の利用者の回復待ちとは比較しない", () => {
+    expect(
+      didPointRecoveryComplete(
+        { userId, hasPendingRecovery: true, availablePoints: 50 },
+        { userId: "viewer2", hasPendingRecovery: false, availablePoints: 100 }
+      )
+    ).toBe(false);
+  });
+
   it("前回が undefined の場合は通知しない", () => {
     expect(
-      didPointRecoveryComplete(undefined, { hasPendingRecovery: false, availablePoints: 100 })
+      didPointRecoveryComplete(undefined, { userId, hasPendingRecovery: false, availablePoints: 100 })
     ).toBe(false);
   });
 
   it("回復待ち→解消で true", () => {
     expect(
       didPointRecoveryComplete(
-        { hasPendingRecovery: true, availablePoints: 50 },
-        { hasPendingRecovery: false, availablePoints: 100 }
+        { userId, hasPendingRecovery: true, availablePoints: 50 },
+        { userId, hasPendingRecovery: false, availablePoints: 100 }
       )
     ).toBe(true);
   });
@@ -113,8 +140,8 @@ describe("didPointRecoveryComplete", () => {
   it("回復待ちが継続中なら false", () => {
     expect(
       didPointRecoveryComplete(
-        { hasPendingRecovery: true, availablePoints: 50 },
-        { hasPendingRecovery: true, availablePoints: 50 }
+        { userId, hasPendingRecovery: true, availablePoints: 50 },
+        { userId, hasPendingRecovery: true, availablePoints: 50 }
       )
     ).toBe(false);
   });
@@ -122,8 +149,8 @@ describe("didPointRecoveryComplete", () => {
   it("元々回復待ちでなければ false", () => {
     expect(
       didPointRecoveryComplete(
-        { hasPendingRecovery: false, availablePoints: 100 },
-        { hasPendingRecovery: false, availablePoints: 100 }
+        { userId, hasPendingRecovery: false, availablePoints: 100 },
+        { userId, hasPendingRecovery: false, availablePoints: 100 }
       )
     ).toBe(false);
   });
@@ -132,7 +159,7 @@ describe("didPointRecoveryComplete", () => {
     expect(
       didPointRecoveryComplete(
         undefined,
-        { hasPendingRecovery: false, availablePoints: 100 },
+        { userId, hasPendingRecovery: false, availablePoints: 100 },
         { alwaysNotifyIfNotPending: true }
       )
     ).toBe(true);
@@ -141,8 +168,8 @@ describe("didPointRecoveryComplete", () => {
   it("alwaysNotifyIfNotPending指定時、前回も今回も満タンなら true(起動時は毎回通知)", () => {
     expect(
       didPointRecoveryComplete(
-        { hasPendingRecovery: false, availablePoints: 100 },
-        { hasPendingRecovery: false, availablePoints: 100 },
+        { userId, hasPendingRecovery: false, availablePoints: 100 },
+        { userId, hasPendingRecovery: false, availablePoints: 100 },
         { alwaysNotifyIfNotPending: true }
       )
     ).toBe(true);
@@ -152,7 +179,7 @@ describe("didPointRecoveryComplete", () => {
     expect(
       didPointRecoveryComplete(
         undefined,
-        { hasPendingRecovery: true, availablePoints: 50 },
+        { userId, hasPendingRecovery: true, availablePoints: 50 },
         { alwaysNotifyIfNotPending: true }
       )
     ).toBe(false);
@@ -163,6 +190,7 @@ describe("getNextCheckDelayMs", () => {
   it("回復待ちで残り時間が判明していれば バッファを加えた ms を返す", () => {
     expect(
       getNextCheckDelayMs({
+        userId,
         hasPendingRecovery: true,
         remainingText: "あと1時間で"
       })
@@ -171,17 +199,17 @@ describe("getNextCheckDelayMs", () => {
 
   it("回復待ちでなければ undefined", () => {
     expect(
-      getNextCheckDelayMs({ hasPendingRecovery: false, remainingText: "あと1時間で" })
+      getNextCheckDelayMs({ userId, hasPendingRecovery: false, remainingText: "あと1時間で" })
     ).toBeUndefined();
   });
 
   it("remainingText が無ければ undefined", () => {
-    expect(getNextCheckDelayMs({ hasPendingRecovery: true })).toBeUndefined();
+    expect(getNextCheckDelayMs({ userId, hasPendingRecovery: true })).toBeUndefined();
   });
 
   it("remainingText がパースできなければ undefined", () => {
     expect(
-      getNextCheckDelayMs({ hasPendingRecovery: true, remainingText: "まもなく回復" })
+      getNextCheckDelayMs({ userId, hasPendingRecovery: true, remainingText: "まもなく回復" })
     ).toBeUndefined();
   });
 });
@@ -192,7 +220,7 @@ describe("isPointRecoveryObservedMessage", () => {
       isPointRecoveryObservedMessage({
         feature: POINT_RECOVERY_FEATURE,
         type: POINT_RECOVERY_OBSERVED_TYPE,
-        snapshot: { hasPendingRecovery: false, availablePoints: 100 }
+        snapshot: { userId, hasPendingRecovery: false, availablePoints: 100 }
       })
     ).toBe(true);
   });
@@ -202,7 +230,7 @@ describe("isPointRecoveryObservedMessage", () => {
       isPointRecoveryObservedMessage({
         feature: POINT_RECOVERY_FEATURE,
         type: POINT_RECOVERY_OBSERVED_TYPE,
-        snapshot: { hasPendingRecovery: "yes" }
+        snapshot: { userId, hasPendingRecovery: "yes" }
       })
     ).toBe(false);
   });
@@ -212,7 +240,7 @@ describe("isPointRecoveryObservedMessage", () => {
       isPointRecoveryObservedMessage({
         feature: "checkbox",
         type: "run",
-        snapshot: { hasPendingRecovery: false }
+        snapshot: { userId, hasPendingRecovery: false, availablePoints: 100 }
       })
     ).toBe(false);
     expect(isPointRecoveryObservedMessage({ __type: "unknown" })).toBe(false);
