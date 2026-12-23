@@ -51,6 +51,34 @@ describe("sendToTab", () => {
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
   });
 
+  it("同じタブの並行した復旧では1回だけ注入して各メッセージを再送する", async () => {
+    const { sendMessageMock, executeScriptMock } = setupChrome(async (_tabId, message) => message);
+    const missing = new Error("Receiving end does not exist.");
+    sendMessageMock.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing);
+    const list = { feature: "item-sender", type: "list" } as const;
+
+    const results = await Promise.all([sendToTab(123, MESSAGE), sendToTab(123, list)]);
+
+    expect(executeScriptMock).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([MESSAGE, list]);
+  });
+
+  it("別タブへの注入は共有せず、失敗したタブでも次の操作で復旧できる", async () => {
+    const { sendMessageMock, executeScriptMock } = setupChrome(async () => ({ ok: true }));
+    const missing = new Error("Receiving end does not exist.");
+    sendMessageMock.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing);
+    const failure = new Error("Injection failed");
+    executeScriptMock.mockRejectedValueOnce(failure);
+
+    const results = await Promise.allSettled([sendToTab(123, MESSAGE), sendToTab(456, MESSAGE)]);
+    expect(results[0]).toEqual({ status: "rejected", reason: failure });
+    expect(results[1].status).toBe("fulfilled");
+
+    sendMessageMock.mockRejectedValueOnce(missing);
+    await expect(sendToTab(123, MESSAGE)).resolves.toEqual({ ok: true });
+    expect(executeScriptMock).toHaveBeenCalledTimes(3);
+  });
+
   it("受信側不在以外は再注入せず例外をそのまま返す", async () => {
     const failure = new Error("Permission denied");
     const { sendMessageMock, executeScriptMock } = setupChrome(async () => {

@@ -44,6 +44,8 @@ const isMissingReceiver = (error: unknown): boolean => {
   );
 };
 
+const pendingInjections = new Map<number, Promise<chrome.scripting.InjectionResult[]>>();
+
 export const sendToTab = async <M extends ExtensionMessage>(
   tabId: number,
   message: M
@@ -54,10 +56,15 @@ export const sendToTab = async <M extends ExtensionMessage>(
     if (!isMissingReceiver(error)) {
       throw error;
     }
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["assets/content.js"]
-    });
+    let injection = pendingInjections.get(tabId);
+    if (!injection) {
+      injection = chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["assets/content.js"]
+      }).finally(() => pendingInjections.delete(tabId));
+      pendingInjections.set(tabId, injection);
+    }
+    await injection;
 
     return chrome.tabs.sendMessage(tabId, message);
   }
