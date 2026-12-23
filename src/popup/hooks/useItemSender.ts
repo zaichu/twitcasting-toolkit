@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   ItemCandidate,
   ItemSendResult,
@@ -20,7 +20,11 @@ type UseItemSenderOptions = {
 };
 
 export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
-  const [itemSenderBusy, setItemSenderBusy] = useState(false);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const latestLoad = useRef(0);
+  const [sending, setSending] = useState(false);
+  const sendInProgress = useRef(false);
+  const itemSenderBusy = loadingCandidates || sending;
   const [itemCandidates, setItemCandidates] = useState<ItemCandidate[]>([]);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number>();
   const [pointStatus, setPointStatus] = useState<PointStatus>();
@@ -44,10 +48,11 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
       return;
     }
 
-    setItemSenderBusy(true);
-    setError(undefined);
+    const loadId = ++latestLoad.current;
+    setLoadingCandidates(true);
 
     if (options?.resetResult !== false) {
+      setError(undefined);
       setItemResult(undefined);
     }
 
@@ -56,6 +61,9 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
         feature: "item-sender",
         type: "list"
       });
+      if (loadId !== latestLoad.current) {
+        return;
+      }
       if (result.error) {
         throw new Error(result.error);
       }
@@ -69,12 +77,18 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
         return result.candidates[0]?.index;
       });
     } catch (error) {
+      if (loadId !== latestLoad.current) {
+        return;
+      }
       setItemCandidates([]);
       setSelectedItemIndex(undefined);
       setPointStatus(undefined);
-      setError(`アイテム候補の取得に失敗しました: ${String(error)}`);
+      const message = `アイテム候補の取得に失敗しました: ${String(error)}`;
+      setError(options?.resetResult === false ? (previous) => previous ?? message : message);
     } finally {
-      setItemSenderBusy(false);
+      if (loadId === latestLoad.current) {
+        setLoadingCandidates(false);
+      }
     }
   };
 
@@ -93,11 +107,12 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const selectedItem = itemCandidates.find((candidate) => candidate.index === selectedItemIndex);
 
   const sendItem = async () => {
-    if (!tab || !selectedItem) {
+    if (!tab || !selectedItem || loadingCandidates || sendInProgress.current) {
       return;
     }
 
-    setItemSenderBusy(true);
+    sendInProgress.current = true;
+    setSending(true);
     setError(undefined);
     setItemResult(undefined);
 
@@ -113,7 +128,8 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     } catch (error) {
       setError(`アイテム送信操作に失敗しました: ${String(error)}`);
     } finally {
-      setItemSenderBusy(false);
+      sendInProgress.current = false;
+      setSending(false);
     }
 
     // 送信で消費したポイント状態を反映し、background の回復検知にも同期する。

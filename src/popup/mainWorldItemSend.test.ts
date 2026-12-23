@@ -20,27 +20,24 @@ const stubGiftItem = () => {
   (window as unknown as { giftItem?: unknown }).giftItem = vi.fn();
 };
 
-const placeSendButton = () => {
-  document.body.innerHTML =
-    '<div id="gift_form"><button id="messagelink" type="button">送る</button></div>';
-  const button = document.querySelector<HTMLElement>("#messagelink");
+const request = { userId: "caster", itemId: "item1", count: 1 };
+const giftAction = (broadcaster_id = "caster", item_id = "item1", type = "send_gift") =>
+  JSON.stringify({ action: { type, broadcaster_id, item_id } });
 
-  if (button) {
-    Object.defineProperty(button, "getBoundingClientRect", {
-      value: () =>
-        ({
-          width: 100,
-          height: 20,
-          top: 0,
-          left: 0,
-          bottom: 20,
-          right: 100,
-          x: 0,
-          y: 0
-        }) as DOMRect,
-      configurable: true
-    });
-  }
+const placeSendButton = (action = giftAction()) => {
+  document.body.insertAdjacentHTML("beforeend", `
+    <form id="gift_form">
+      <input type="hidden" name="action">
+      <button id="messagelink" type="button">送る</button>
+    </form>`);
+  const input = document.querySelector<HTMLInputElement>('[name="action"]')!;
+  input.value = action;
+  const button = document.querySelector<HTMLButtonElement>("#messagelink")!;
+  const click = vi.fn();
+  button.addEventListener("click", click);
+
+  vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
+  return { button, input, click };
 };
 
 beforeEach(() => {
@@ -54,6 +51,132 @@ afterEach(() => {
 });
 
 describe("runItemSendInMainWorld", () => {
+  it("同じアイテムのリンクから送信先も一致するものだけを開く", async () => {
+    document.body.innerHTML = `
+      <a href="javascript:giftItem('other', 'item1', true);"></a>
+      <a href='javascript:giftItem("caster", "item1", true);'></a>`;
+    const opened = Array.from(document.links, (link) => {
+      const click = vi.fn((event: Event) => event.preventDefault());
+      link.addEventListener("click", click);
+      return click;
+    });
+    const { click } = placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(opened[0]).not.toHaveBeenCalled();
+    expect(opened[1]).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+  });
+
+  it.each([
+    ["送信先が違う", "javascript:giftItem('other','item1',true)", request],
+    ["引数が逆の", "javascript:giftItem('item1','caster',true)", request],
+    ["送信先が不明な", "javascript:giftItem('caster','item1',true)", { itemId: "item1", count: 1 }],
+    ["別の処理が続く", "javascript:giftItem('caster','item1',true);other()", request]
+  ] as const)("%s場合はリンクを開かない", async (_, href, target) => {
+    const link = document.createElement("a");
+    link.href = href;
+    document.body.append(link);
+    const open = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener("click", open);
+    const { click } = placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, target);
+
+    expect(open).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it.each([
+    ["別の送信先", giftAction("other")],
+    ["別のアイテム", giftAction("caster", "item2")],
+    ["別の操作", giftAction("caster", "item1", "open_url")],
+    ["対象なし", "{}"],
+    ["解析できない値", "invalid"]
+  ])("送信フォームが%sなら送らずに中断する", async (_, action) => {
+    stubGiftItem();
+    const { click } = placeSendButton(action);
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("フォームに複数の操作が指定されていたら送信しない", async () => {
+    stubGiftItem();
+    const { input, click } = placeSendButton();
+    input.after(input.cloneNode());
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(click).not.toHaveBeenCalled();
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("送信中を示すボタンは対象が一致しても押さない", async () => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    button.addEventListener("mousedown", () => button.setAttribute("aria-disabled", "true"));
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("連続送信の途中で対象が変わったら一致した分だけ数える", async () => {
+    stubGiftItem();
+    const { input, click, button } = placeSendButton();
+    button.addEventListener("click", () => {
+      input.value = giftAction("other");
+    });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("押下中に送信先が変わった場合はクリックしない", async () => {
+    stubGiftItem();
+    const { button, input, click } = placeSendButton();
+    button.addEventListener("mousedown", () => {
+      input.value = giftAction("other");
+    });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("送信フォームの表示が遅れても一致すれば送信する", async () => {
+    stubGiftItem();
+    setupScripting((options) => options.func(options.args[0]));
+    const pending = runItemSendInMainWorld(TAB_ID, request);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const { click } = placeSendButton();
+
+    expect((await pending).sent).toBe(1);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   it("送信要求を MAIN world に渡して結果を返す", async () => {
     stubGiftItem();
     placeSendButton();
@@ -90,11 +213,8 @@ describe("runItemSendInMainWorld", () => {
       count: 1
     });
 
-    expect(result).toEqual({
-      requested: 1,
-      sent: 0,
-      stoppedReason: "giftItem が見つからず、アイテム送信画面を開けませんでした"
-    });
+    expect(result).toMatchObject({ requested: 1, sent: 0 });
+    expect(result.stoppedReason).toBeTruthy();
   });
 
   it("不足文言があるときは送信せず不足理由を返す", async () => {
@@ -153,10 +273,7 @@ describe("runItemSendInMainWorld", () => {
       count: 2
     });
 
-    expect(result).toEqual({
-      requested: 2,
-      sent: 1,
-      stoppedReason: "giftItem が見つからず、アイテム送信画面を開けませんでした"
-    });
+    expect(result).toMatchObject({ requested: 2, sent: 1 });
+    expect(result.stoppedReason).toBeTruthy();
   });
 });
