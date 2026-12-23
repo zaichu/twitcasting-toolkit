@@ -17,11 +17,6 @@ export type PointRecoveryObservedMessage = {
   snapshot: PointRecoverySnapshot;
 };
 
-type LegacyPointRecoveryObservedMessage = {
-  __type: typeof POINT_RECOVERY_OBSERVED_MESSAGE_TYPE;
-  snapshot: PointRecoverySnapshot;
-};
-
 export const isPointRecoveryObservedMessage = (
   value: unknown
 ): value is PointRecoveryObservedMessage => {
@@ -29,17 +24,13 @@ export const isPointRecoveryObservedMessage = (
     return false;
   }
 
-  const message = value as Partial<PointRecoveryObservedMessage & LegacyPointRecoveryObservedMessage>;
+  const message = value as Partial<PointRecoveryObservedMessage>;
 
   if (!isPointRecoverySnapshot(message.snapshot)) {
     return false;
   }
 
-  if (message.feature === POINT_RECOVERY_FEATURE && message.type === POINT_RECOVERY_OBSERVED_TYPE) {
-    return true;
-  }
-
-  return message.__type === POINT_RECOVERY_OBSERVED_MESSAGE_TYPE;
+  return message.feature === POINT_RECOVERY_FEATURE && message.type === POINT_RECOVERY_OBSERVED_TYPE;
 };
 
 import {
