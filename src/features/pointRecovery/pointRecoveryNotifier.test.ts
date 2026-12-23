@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPointRecoverySnapshot,
   didPointRecoveryComplete,
   getNextCheckDelayMs,
   isPointRecoveryObservedMessage,
@@ -24,6 +25,26 @@ describe("stripHtmlToText", () => {
     `;
 
     expect(stripHtmlToText(html)).toBe("利用可能ポイント 1,200");
+  });
+});
+
+describe("buildPointRecoverySnapshot", () => {
+  it("残り時間があれば回復待ちのスナップショットを返す", () => {
+    expect(
+      buildPointRecoverySnapshot({ availablePoints: 500, remainingText: "あと1時間で" })
+    ).toEqual({
+      availablePoints: 500,
+      hasPendingRecovery: true,
+      remainingText: "あと1時間で"
+    });
+  });
+
+  it("残り時間が無ければ回復待ちでないスナップショットを返す", () => {
+    expect(buildPointRecoverySnapshot({ availablePoints: 100 })).toEqual({
+      availablePoints: 100,
+      hasPendingRecovery: false,
+      remainingText: undefined
+    });
   });
 });
 
