@@ -87,14 +87,18 @@ const runEvaluation = async (
   options?: { alwaysNotifyIfNotPending?: boolean }
 ): Promise<void> => {
   const previousSnapshot = await getPointRecoverySnapshot();
+  const shouldNotify =
+    didPointRecoveryComplete(previousSnapshot, currentSnapshot, options) &&
+    (await isPointRecoveryNotificationEnabled());
 
-  if (didPointRecoveryComplete(previousSnapshot, currentSnapshot, options)) {
-    if (await isPointRecoveryNotificationEnabled()) {
-      await notifyPointRecoveryCompleted(currentSnapshot.availablePoints);
-    }
+  if (currentSnapshot.userId !== (await getStoredLoggedInUserId())) {
+    return;
   }
 
   await savePointRecoverySnapshot(currentSnapshot);
+  if (shouldNotify) {
+    await notifyPointRecoveryCompleted(currentSnapshot.availablePoints);
+  }
   await scheduleRecheck(currentSnapshot);
 };
 
@@ -138,7 +142,11 @@ const checkPointRecovery = async (trigger: string): Promise<void> => {
     return;
   }
 
-  const currentSnapshot = parsePointRecoverySnapshotFromHtml(html);
+  const currentSnapshot = parsePointRecoverySnapshotFromHtml(html, userId);
+  if (!currentSnapshot) {
+    return;
+  }
+
   // ブラウザ起動/拡張機能の読み込み直後は、前回との差分に関わらず
   // 「その時点で満タンなら常に通知する」。他のトリガー(定期見張り・recheck・
   // popup観測)では、回復待ち→解消という差分があった時だけ通知する。

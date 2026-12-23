@@ -50,21 +50,31 @@ export const stripHtmlToText = (html: string): string => {
 };
 
 export const buildPointRecoverySnapshot = ({
+  userId,
   availablePoints,
   remainingText
 }: {
+  userId: string;
   availablePoints?: number;
   remainingText?: string;
-}): PointRecoverySnapshot => ({
-  availablePoints,
-  hasPendingRecovery: remainingText !== undefined,
-  remainingText
-});
+}): PointRecoverySnapshot | undefined => {
+  const snapshot = {
+    userId,
+    availablePoints,
+    hasPendingRecovery: remainingText !== undefined,
+    remainingText
+  };
+  return isPointRecoverySnapshot(snapshot) ? snapshot : undefined;
+};
 
-export const parsePointRecoverySnapshotFromHtml = (html: string): PointRecoverySnapshot => {
+export const parsePointRecoverySnapshotFromHtml = (
+  html: string,
+  userId: string
+): PointRecoverySnapshot | undefined => {
   const text = stripHtmlToText(html);
 
   return buildPointRecoverySnapshot({
+    userId,
     availablePoints: parseAvailablePointsFromText(text),
     remainingText: extractPointRecoveryRemainingText(text)
   });
@@ -75,15 +85,14 @@ export const didPointRecoveryComplete = (
   current: PointRecoverySnapshot,
   options?: { alwaysNotifyIfNotPending?: boolean }
 ): boolean => {
-  if (options?.alwaysNotifyIfNotPending === true) {
-    return !current.hasPendingRecovery;
-  }
-
-  if (!previous) {
+  if (current.hasPendingRecovery || current.availablePoints === undefined) {
     return false;
   }
 
-  return previous.hasPendingRecovery && !current.hasPendingRecovery;
+  return (
+    options?.alwaysNotifyIfNotPending === true ||
+    (previous?.userId === current.userId && previous.hasPendingRecovery)
+  );
 };
 
 export const getNextCheckDelayMs = (snapshot: PointRecoverySnapshot): number | undefined => {

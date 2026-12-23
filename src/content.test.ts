@@ -22,11 +22,32 @@ vi.stubGlobal("chrome", chromeMock);
 
 let saveLoggedInUserIdIfPresent: () => Promise<void>;
 
-beforeAll(async () => {
-  ({ saveLoggedInUserIdIfPresent } = await import("./content"));
+it("同じページに再注入しても自動適用と反転操作は1回だけ実行する", async () => {
+  await import("./content");
+  vi.resetModules();
+  await import("./content");
+
+  document.body.innerHTML = '<input type="checkbox">';
+  for (const [listener] of chromeMock.runtime.onMessage.addListener.mock.calls) {
+    listener({ feature: "checkbox", type: "run", action: "invert" }, {}, vi.fn());
+  }
+
+  expect(document.querySelector("input")?.checked).toBe(true);
+  expect(chromeMock.runtime.onMessage.addListener).toHaveBeenCalledTimes(1);
+  expect(chromeMock.storage.sync.get).toHaveBeenCalledTimes(1);
+
+  const newReceiver = { addListener: vi.fn() };
+  chromeMock.runtime.onMessage = newReceiver;
+  vi.resetModules();
+  await import("./content");
+  expect(newReceiver.addListener).toHaveBeenCalledTimes(1);
 });
 
 describe("saveLoggedInUserIdIfPresent", () => {
+  beforeAll(async () => {
+    ({ saveLoggedInUserIdIfPresent } = await import("./content"));
+  });
+
   beforeEach(() => {
     chromeMock.storage.local.get.mockReset().mockResolvedValue({});
     chromeMock.storage.local.set.mockReset().mockResolvedValue(undefined);

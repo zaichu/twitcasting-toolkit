@@ -44,9 +44,9 @@ const fetchHtmlWithTimeout = async <T>(
   }
 };
 
-export const getAccountPointStatus = async (): Promise<PointStatus | undefined> => {
-  const userId = getLoggedInUserId();
-
+export const getAccountPointStatus = async (
+  userId = getLoggedInUserId()
+): Promise<PointStatus | undefined> => {
   if (!userId) {
     return undefined;
   }
