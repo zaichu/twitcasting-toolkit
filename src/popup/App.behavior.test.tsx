@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { SETTINGS_KEY, type ExtensionSettings } from "../extensionTypes";
 
@@ -405,6 +405,81 @@ describe("popup 表示の characterization", () => {
     });
     expect(listCalls).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("1 / 1 回実行")).toBeInTheDocument();
+  });
+
+  it("送信中にツールを切り替えて候補取得が終わっても再実行できない", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    let finish!: () => void;
+    chromeMock.scripting.executeScript.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        finish = () => resolve([{ result: { requested: 1, sent: 1 } }]);
+      })
+    );
+    render(<App />);
+
+    await screen.findByRole("option", { name: /お茶/ });
+    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    await screen.findByRole("option", { name: /ケーキ/ });
+
+    const execute = screen.getByRole("button", { name: "実行" });
+    expect(execute).toBeDisabled();
+    fireEvent.click(execute);
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(1);
+    finish();
+    await screen.findByRole("option", { name: /お茶/ });
+    expect(execute).toBeEnabled();
+  });
+
+  it("送信例外は候補の再取得後も残り、再試行で解消する", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    chromeMock.scripting.executeScript.mockRejectedValueOnce(new Error("send failed"));
+    render(<App />);
+    await screen.findByRole("option", { name: /お茶/ });
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
+    const execute = screen.getByRole("button", { name: "実行" });
+    fireEvent.click(execute);
+    await screen.findByRole("option", { name: /ケーキ/ });
+    expect(screen.getByText(/send failed/)).toBeInTheDocument();
+
+    fireEvent.click(execute);
+    await screen.findByRole("option", { name: /お茶/ });
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/send failed/)).toBeNull();
+  });
+
+  it("送信とその後の候補取得が両方失敗しても送信例外が残る", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    chromeMock.scripting.executeScript.mockRejectedValueOnce(new Error("send failed"));
+    render(<App />);
+    await screen.findByRole("option", { name: /お茶/ });
+    chromeMock.tabs.sendMessage.mockRejectedValueOnce(new Error("list failed"));
+    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    await screen.findByRole("button", { name: "再試行" });
+    expect(screen.getByText(/send failed/)).toBeInTheDocument();
+  });
+
+  it("ツール切り替え時の候補取得が遅れて失敗しても送信例外と最新の候補を保つ", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    chromeMock.scripting.executeScript.mockRejectedValueOnce(new Error("send failed"));
+    render(<App />);
+    await screen.findByRole("option", { name: /お茶/ });
+    let fail!: () => void;
+    chromeMock.tabs.sendMessage
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        fail = () => reject(new Error("list failed"));
+      }))
+      .mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
+    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    await screen.findByRole("option", { name: /ケーキ/ });
+    await act(async () => fail());
+
+    expect(screen.getByText(/send failed/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /ケーキ/ })).toBeEnabled();
   });
 
   it("9. 初回表示で設定の同期とチェックボックスの同期が行われる", async () => {

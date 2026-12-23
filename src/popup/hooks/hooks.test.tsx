@@ -116,6 +116,20 @@ describe("popup hooks", () => {
     );
   });
 
+  it("再描画前に送信処理を続けて呼んでも一度だけ実行する", async () => {
+    setupChrome({
+      sendMessage: async () => ({ candidates: [{ index: 0, label: "お茶" }] })
+    });
+    const tab = { id: 1, host: "twitcasting.tv" };
+    const setError = vi.fn();
+    const { result } = renderHook(() => useItemSender({ tab, setError }));
+    await act(() => result.current.loadItemCandidates());
+    await act(async () => {
+      await Promise.all([result.current.sendItem(), result.current.sendItem()]);
+    });
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+  });
+
   it("useItemSender は通知設定の保存失敗時に元に戻す", async () => {
     setupChrome({
       syncSet: async () => {

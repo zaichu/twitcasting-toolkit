@@ -19,9 +19,7 @@ export const runItemSendInMainWorld = async (
       //   `.tw-item-list*` / `a[href^="javascript:giftItem("]` (一覧側。送信画面ではない)
       // 不足文言の監視域: ここ `#tw-item-window-data` / `.tw-snackbar`
       //   <=> 候補側のポイント表示は `getPointStatusFromDocument` が別途読む
-      // アイテム特定: ここ `a[href*="giftItem("]` + itemId 部分一致
-      //   <=> 候補側 `parseGiftItemCall` の `giftItem('user','item',bool)` 完全一致
-      // 無効判定: ここ `isDisabledElement` <=> `src/features/dom/domUtils.ts` の同名関数
+      // アイテム特定: 候補側 parseGiftItemCall と同じ引数を照合し、単独の呼び出しだけ許可する
       const sendButtonTimeoutMs = 10000;
       const sendButtonPollMs = 100;
       const sendDelayMs = 300;
@@ -36,11 +34,7 @@ export const runItemSendInMainWorld = async (
       };
 
       const isDisabledElement = (element: Element): boolean => {
-        if (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) {
-          return element.disabled;
-        }
-
-        return element.getAttribute("aria-disabled") === "true";
+        return element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
       };
 
       const isVisibleElement = (element: HTMLElement): boolean => {
@@ -55,7 +49,11 @@ export const runItemSendInMainWorld = async (
         );
       };
 
-      const pressElement = (element: HTMLElement) => {
+      const pressElement = (element: HTMLElement, matchesTarget: () => boolean): boolean => {
+        if (!matchesTarget()) {
+          return false;
+        }
+
         element.scrollIntoView?.({ block: "center", inline: "center" });
         element.focus({ preventScroll: true });
 
@@ -77,7 +75,11 @@ export const runItemSendInMainWorld = async (
         element.dispatchEvent(new MouseEvent("mousedown", mouseOptions));
         element.dispatchEvent(new PointerEventConstructor("pointerup", pointerOptions));
         element.dispatchEvent(new MouseEvent("mouseup", mouseOptions));
+        if (!element.isConnected || isDisabledElement(element) || !matchesTarget()) {
+          return false;
+        }
         element.click();
+        return true;
       };
 
       const getPointSendButton = (): HTMLElement | undefined => {
@@ -136,49 +138,59 @@ export const runItemSendInMainWorld = async (
         return { type: "timeout" };
       };
 
-      const findItemAnchor = (): HTMLElement | undefined => {
-        if (!sendRequest.itemId) {
-          return undefined;
-        }
-
-        const escapedItemId = sendRequest.itemId.replace(/["\\]/g, "\\$&");
-        const selectors = [
-          `a[href*="'${escapedItemId}'"][href*="giftItem("]`,
-          `a[href*="\\"${escapedItemId}\\""][href*="giftItem("]`
-        ];
-
-        return selectors
-          .map((selector) => document.querySelector<HTMLElement>(selector))
-          .find((element): element is HTMLElement =>
-            Boolean(element && !isDisabledElement(element))
-          );
+      const matchesItemAnchor = (anchor: HTMLAnchorElement): boolean => {
+        const match = anchor.getAttribute("href")?.match(
+          /^javascript:giftItem\(\s*(['"])([^'"\\]+)\1\s*,\s*(['"])([^'"\\]+)\3\s*,\s*(?:true|false)\s*\)\s*;?\s*$/
+        );
+        return !!match && match[2] === sendRequest.userId && match[4] === sendRequest.itemId;
       };
 
-      const openGiftWindow = async (): Promise<boolean> => {
-        if (sendRequest.userId && sendRequest.itemId) {
-          const giftItem = (window as GiftItemWindow).giftItem;
-
-          if (typeof giftItem === "function") {
-            giftItem(sendRequest.userId, sendRequest.itemId, true);
-            return true;
-          }
+      const matchesSendForm = (button: HTMLElement): boolean => {
+        const form = button instanceof HTMLButtonElement || button instanceof HTMLInputElement
+          ? button.form
+          : button.closest("form");
+        if (!form || form.id !== "gift_form") {
+          return false;
         }
 
-        const itemAnchor = findItemAnchor();
+        const actions = new FormData(form).getAll("action");
+        if (actions.length !== 1 || typeof actions[0] !== "string") {
+          return false;
+        }
 
-        if (itemAnchor) {
-          pressElement(itemAnchor);
+        try {
+          const action = JSON.parse(actions[0])?.action;
+          return (
+            action?.type === "send_gift" &&
+            action.broadcaster_id === sendRequest.userId &&
+            action.item_id === sendRequest.itemId
+          );
+        } catch {
+          return false;
+        }
+      };
+
+      const openGiftWindow = (): boolean => {
+        if (!sendRequest.userId?.trim() || !sendRequest.itemId?.trim()) {
+          return false;
+        }
+
+        const giftItem = (window as GiftItemWindow).giftItem;
+        if (typeof giftItem === "function") {
+          giftItem(sendRequest.userId, sendRequest.itemId, true);
           return true;
         }
 
-        return false;
+        const links = document.querySelectorAll<HTMLAnchorElement>('a[href^="javascript:giftItem("]');
+        const itemAnchor = Array.from(links).find(
+          (link) => !isDisabledElement(link) && matchesItemAnchor(link)
+        );
+        return !!itemAnchor && pressElement(itemAnchor, () => matchesItemAnchor(itemAnchor));
       };
 
       const sendSingleItem = async (isLast: boolean): Promise<string | undefined> => {
-        const opened = await openGiftWindow();
-
-        if (!opened) {
-          return "giftItem が見つからず、アイテム送信画面を開けませんでした";
+        if (!openGiftWindow()) {
+          return "選択した送信先とアイテムに一致する送信画面を開けませんでした";
         }
 
         const sendReadyState = await waitForSendReadyState();
@@ -191,7 +203,10 @@ export const runItemSendInMainWorld = async (
           return "ポイント送信ボタンが表示されませんでした";
         }
 
-        pressElement(sendReadyState.button);
+        const { button } = sendReadyState;
+        if (!pressElement(button, () => matchesSendForm(button))) {
+          return "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした";
+        }
 
         if (!isLast) {
           await wait(sendDelayMs);
