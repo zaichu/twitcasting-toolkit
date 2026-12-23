@@ -6,14 +6,18 @@ import {
   listItemCandidates,
   parseGiftItemCall
 } from "./itemSender";
+import {
+  COIN_ITEM,
+  embeddedItemBoxScript,
+  resetItemSenderTestState,
+  setBroadcasterMeta,
+  setEmbeddedItemBox,
+  stubFetchResponse
+} from "./itemSenderTestHelpers";
 
 describe("itemSender", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    document.head.innerHTML = "";
-    document.body.innerHTML = "";
-    window.history.replaceState({}, "", "/example");
+    resetItemSenderTestState();
   });
 
   const listWithPoints = async () => {
@@ -82,35 +86,18 @@ describe("itemSender", () => {
   });
 
   it("lists embedded TwitCasting items before the page item list is opened", async () => {
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              },
-              {
-                "item_id": "tea.baku",
-                "name": "お茶ｘ10",
-                "point": 100,
-                "image_url": "/img/item_tea_10.summer.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
+    setEmbeddedItemBox({
+      items: [
+        COIN_ITEM,
+        {
+          item_id: "tea.baku",
+          name: "お茶ｘ10",
+          point: 100,
+          image_url: "/img/item_tea_10.summer.png"
+        }
+      ],
+      paid_gifts: []
+    });
 
     expect(await listWithPoints()).toMatchObject({
       candidates: [
@@ -135,35 +122,9 @@ describe("itemSender", () => {
   });
 
   it("loads the hidden TwitCasting item list from gearajax before falling back to embedded items", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    setEmbeddedItemBox({ items: [COIN_ITEM], paid_gifts: [] });
+    const fetchMock = stubFetchResponse(`
           <div class="tw-item-list">
             <a href="javascript:giftItem('c:studying777', 'clap', true);" class="tw-item-list-item">
               <img class="tw-item-list-item-icon" src="/img/item_clap.png" alt="拍手">
@@ -176,11 +137,7 @@ describe("itemSender", () => {
               <span class="tw-item-list-item-amount">250</span>
             </a>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       candidates: [
@@ -215,12 +172,8 @@ describe("itemSender", () => {
   });
 
   it("returns available points from the TwitCasting item window", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    const fetchMock = stubFetchResponse(`
           <div id="tw-item-window-data">
             <p class="tw-item-point-status">利用可能ポイント 340 pt</p>
             <div class="tw-item-list">
@@ -230,11 +183,7 @@ describe("itemSender", () => {
               </a>
             </div>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 340 },
@@ -248,12 +197,8 @@ describe("itemSender", () => {
   });
 
   it("returns available points from the TwitCasting point purchase heading", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    const fetchMock = stubFetchResponse(`
           <div id="tw-item-window-data">
             <div class="tw-item-owned-point">
               <span>32</span>
@@ -270,11 +215,7 @@ describe("itemSender", () => {
               </a>
             </div>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 32 },
@@ -320,12 +261,8 @@ describe("itemSender", () => {
   });
 
   it("returns point recovery from the TwitCasting item window", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    const fetchMock = stubFetchResponse(`
           <div id="tw-item-window-data">
             <section>
               <h3>所持中</h3>
@@ -341,11 +278,7 @@ describe("itemSender", () => {
               </a>
             </div>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
@@ -364,43 +297,13 @@ describe("itemSender", () => {
   });
 
   it("keeps available points from gearajax when item candidates fall back to embedded data", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    setEmbeddedItemBox({ items: [COIN_ITEM], paid_gifts: [] });
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <p class="tw-item-point-status">利用可能ポイント 340 pt</p>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 340 },
@@ -414,35 +317,9 @@ describe("itemSender", () => {
   });
 
   it("uses gearajax embedded available_point as available points", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    setEmbeddedItemBox({ items: [COIN_ITEM], paid_gifts: [] });
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <section>
               <h3>所持中</h3>
@@ -451,28 +328,14 @@ describe("itemSender", () => {
               <p>あと1時間50分で</p>
               <p>132ptに回復</p>
             </section>
-            <script>
-              window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-                "c:studying777",
-                null,
-                "https://frontendapi.twitcasting.tv",
-                {
-                  "point": 132,
-                  "available_point": 32,
-                  "items": [],
-                  "paid_gifts": []
-                },
-                false,
-                false,
-                false
-              );
-            </script>
+            ${embeddedItemBoxScript({
+              point: 132,
+              available_point: 32,
+              items: [],
+              paid_gifts: []
+            })}
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
@@ -492,44 +355,14 @@ describe("itemSender", () => {
   });
 
   it("keeps point recovery from gearajax when item candidates fall back to embedded data", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
-    const fetchMock = vi.fn(async () => {
-      return new Response(
-        `
+    setBroadcasterMeta();
+    setEmbeddedItemBox({ items: [COIN_ITEM], paid_gifts: [] });
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <p>あと1時間50分で</p>
             <p>132ptに回復</p>
           </div>
-        `,
-        { status: 200 }
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
@@ -550,28 +383,11 @@ describe("itemSender", () => {
   it("loads point status from the logged-in user's points page", async () => {
     document.body.innerHTML = `
       <nav class="tw-global-header" data-user-id="zaichu6"></nav>
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "available_point": 32,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
+      ${embeddedItemBoxScript({
+        available_point: 32,
+        items: [COIN_ITEM],
+        paid_gifts: []
+      })}
     `;
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/zaichu6/points") {
@@ -632,28 +448,11 @@ describe("itemSender", () => {
     vi.useFakeTimers();
     document.body.innerHTML = `
       <nav class="tw-global-header" data-user-id="zaichu6"></nav>
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "available_point": 32,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
+      ${embeddedItemBoxScript({
+        available_point: 32,
+        items: [COIN_ITEM],
+        paid_gifts: []
+      })}
     `;
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url === "/zaichu6/points") {
@@ -702,33 +501,12 @@ describe("itemSender", () => {
 
   it("falls back to embedded candidates when the item list fetch hangs", async () => {
     vi.useFakeTimers();
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "available_point": 32,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
+    setBroadcasterMeta();
+    setEmbeddedItemBox({
+      available_point: 32,
+      items: [COIN_ITEM],
+      paid_gifts: []
+    });
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url.startsWith("/gearajax.php")) {
         return new Promise<Response>((_resolve, reject) => {
@@ -777,31 +555,13 @@ describe("itemSender", () => {
   it("does not load a points page from unrelated data-user-id attributes", async () => {
     document.body.innerHTML = `
       <div class="tw-user-header" data-user-id="streamer"></div>
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "available_point": 32,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
+      ${embeddedItemBoxScript({
+        available_point: 32,
+        items: [COIN_ITEM],
+        paid_gifts: []
+      })}
     `;
-    const fetchMock = vi.fn(async () => new Response("", { status: 404 }));
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = stubFetchResponse("", 404);
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: {
@@ -820,30 +580,11 @@ describe("itemSender", () => {
   });
 
   it("does not use embedded top-level point as available points", async () => {
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "point": 132,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
+    setEmbeddedItemBox({
+      point: 132,
+      items: [COIN_ITEM],
+      paid_gifts: []
+    });
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: undefined,
@@ -857,31 +598,12 @@ describe("itemSender", () => {
   });
 
   it("uses embedded available_point as available points", async () => {
-    document.body.innerHTML = `
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "point": 132,
-            "available_point": 32,
-            "items": [
-              {
-                "item_id": "coin",
-                "name": "コンティニューコイン",
-                "point": 50,
-                "image_url": "/img/item_coin.png"
-              }
-            ],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
-    `;
+    setEmbeddedItemBox({
+      point: 132,
+      available_point: 32,
+      items: [COIN_ITEM],
+      paid_gifts: []
+    });
 
     await expect(listWithPoints()).resolves.toMatchObject({
       pointStatus: { availablePoints: 32 },
@@ -932,21 +654,11 @@ describe("itemSender", () => {
       <div id="tw-item-window-data">
         <p class="tw-item-point-status">利用可能ポイント 32 pt</p>
       </div>
-      <script>
-        window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
-          "c:studying777",
-          null,
-          "https://frontendapi.twitcasting.tv",
-          {
-            "available_point": 99,
-            "items": [],
-            "paid_gifts": []
-          },
-          false,
-          false,
-          false
-        );
-      </script>
+      ${embeddedItemBoxScript({
+        available_point: 99,
+        items: [],
+        paid_gifts: []
+      })}
     `;
 
     await expect(getPointStatus({ availablePoints: 340 })).resolves.toMatchObject({
@@ -973,9 +685,7 @@ describe("itemSender", () => {
         </ul>
       </div>
     `;
-    const fetchMock = vi.fn(async () =>
-      new Response(
-        `
+    const fetchMock = stubFetchResponse(`
           <ul class="tw-point-having-props-display">
             <li>
               <span>
@@ -989,11 +699,7 @@ describe("itemSender", () => {
               </span>
             </li>
           </ul>
-        `,
-        { status: 200 }
-      )
-    );
-    vi.stubGlobal("fetch", fetchMock);
+        `);
 
     await expect(
       getPointStatus({ availablePoints: 340, ownedPoints: 10, paidPoints: 10 })

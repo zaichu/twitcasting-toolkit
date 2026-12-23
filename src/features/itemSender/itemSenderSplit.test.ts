@@ -12,14 +12,15 @@ import {
   listItemCandidates,
   parseGiftItemCall as parseGiftItemCallFromSender
 } from "./itemSender";
+import {
+  resetItemSenderTestState,
+  setBroadcasterMeta,
+  stubFetchResponse
+} from "./itemSenderTestHelpers";
 
 describe("itemSender split wiring", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    document.head.innerHTML = "";
-    document.body.innerHTML = "";
-    window.history.replaceState({}, "", "/example");
+    resetItemSenderTestState();
   });
 
   it("exposes the same candidate entry points from the split modules", () => {
@@ -52,9 +53,7 @@ describe("itemSender split wiring", () => {
   });
 
   it("falls back to embedded candidates when ajax returns no items", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
+    setBroadcasterMeta();
     document.body.innerHTML = `
       <script>
         initItemBoxWebUI("c:studying777", {"items": [
@@ -62,10 +61,7 @@ describe("itemSender split wiring", () => {
         ], "available_point": 120});
       </script>
     `;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(`<div>no items here</div>`, { status: 200 }))
-    );
+    stubFetchResponse(`<div>no items here</div>`);
 
     const { candidates, ajaxPointStatus } = await listItemCandidates();
     const pointStatus = await getPointStatus(ajaxPointStatus);
@@ -77,9 +73,7 @@ describe("itemSender split wiring", () => {
   });
 
   it("keeps ajax points ahead of the displayed document in the split aggregation", async () => {
-    document.head.innerHTML = `
-      <meta name="tc-page-variables" content="{&quot;broadcaster_id&quot;:&quot;c:studying777&quot;}">
-    `;
+    setBroadcasterMeta();
     document.body.innerHTML = `
       <div id="tw-item-window-data">
         <p class="tw-item-point-status">利用可能ポイント 30 pt</p>
