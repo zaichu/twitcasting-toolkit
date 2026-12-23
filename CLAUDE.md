@@ -28,8 +28,7 @@
 ## Agent Assets
 
 - repo 内の agent 設定は `./.claude` に一元化する。複製や同期用の別ディレクトリは作らない(Codex は `./AGENTS.md` からここを参照する)
-- skills は `shoken-webapp` を参考に、Chrome 拡張機能開発に関係するものだけを置く
-- backend / DB / deploy / J-Quants など、この repo に関係しない skills は追加しない
+- skills は、この repo だけで使うものを置く。全プロジェクト共通の skill は複製しない
 
 ## プロジェクト方針
 
@@ -57,13 +56,3 @@
 ## 参照 skills
 
 - `.claude/skills/frontend-build-test/SKILL.md`
-- `.claude/skills/frontend-design/SKILL.md`
-- `.claude/skills/frontend-refactor/SKILL.md`
-- `.claude/skills/webapp-testing/SKILL.md`
-- `.claude/skills/pr-review/SKILL.md`
-- `.claude/skills/pr-workflow/SKILL.md`
-- `.claude/skills/git-pushing/SKILL.md`
-- `.claude/skills/security-review/SKILL.md`
-- `.claude/skills/systematic-debugging/SKILL.md`
-- `.claude/skills/test-driven-development/SKILL.md`
-- `.claude/skills/issue-task-lifecycle/SKILL.md`
