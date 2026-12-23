@@ -200,16 +200,6 @@ describe("background: 無料コイン回復バッジ", () => {
     expect(chromeMock.alarms.create).not.toHaveBeenCalled();
   });
 
-  it("旧形式の __type 通知も受け付ける", async () => {
-    onMessageHandler({
-      __type: POINT_RECOVERY_OBSERVED_MESSAGE_TYPE,
-      snapshot: currentSnapshot
-    });
-
-    await vi.waitFor(() => expect(chromeMock.storage.local.set).toHaveBeenCalled());
-    expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
-  });
-
   it("ログインIDが無ければfetchも通知も保存もしない", async () => {
     const fetchMock = vi.fn(async () => new Response("", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

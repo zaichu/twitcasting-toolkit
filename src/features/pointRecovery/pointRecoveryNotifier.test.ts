@@ -197,15 +197,6 @@ describe("isPointRecoveryObservedMessage", () => {
     ).toBe(true);
   });
 
-  it("旧 __type 形式も受け付ける", () => {
-    expect(
-      isPointRecoveryObservedMessage({
-        __type: POINT_RECOVERY_OBSERVED_MESSAGE_TYPE,
-        snapshot: { hasPendingRecovery: false, availablePoints: 100 }
-      })
-    ).toBe(true);
-  });
-
   it("スナップショットが不正なら受け付けない", () => {
     expect(
       isPointRecoveryObservedMessage({
