@@ -8,10 +8,11 @@ import { PointSummary } from "./PointSummary";
 
 type ItemSenderPanelProps = {
   tab: ActiveTab | undefined;
+  settingsReady: boolean;
   itemSender: UseItemSenderResult;
 };
 
-export const ItemSenderPanel = ({ tab, itemSender }: ItemSenderPanelProps) => {
+export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPanelProps) => {
   const {
     itemSenderBusy: busy,
     itemCandidates,
@@ -98,6 +99,7 @@ export const ItemSenderPanel = ({ tab, itemSender }: ItemSenderPanelProps) => {
           <input
             type="checkbox"
             checked={pointRecoveryNotificationEnabled}
+            disabled={!settingsReady}
             onChange={(event) =>
               onNotificationChange(event.currentTarget.checked)
             }

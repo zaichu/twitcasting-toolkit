@@ -154,18 +154,26 @@ describe("content router", () => {
     }
   );
 
-  it("残り時間だけでも取得開始時の利用者で回復待ちを伝える", async () => {
+  it("残り時間だけでも取得開始時の利用者と時刻で回復待ちを伝える", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1000);
     vi.mocked(getAccountPointStatus).mockResolvedValueOnce({
+      ownedPoints: 2,
       pointRecovery: { remainingText: "あと5分で", recoveredPoints: 100 }
     });
     const sendResponse = vi.fn();
     handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
     vi.mocked(getLoggedInUserId).mockReturnValue("viewer2");
+    vi.mocked(Date.now).mockReturnValue(2000);
 
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
     expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        snapshot: expect.objectContaining({ userId: "viewer1", hasPendingRecovery: true })
+        snapshot: expect.objectContaining({
+          userId: "viewer1",
+          observedAt: 1000,
+          ownedPoints: 2,
+          hasPendingRecovery: true
+        })
       })
     );
   });

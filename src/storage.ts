@@ -58,30 +58,25 @@ export const getCheckboxRule = async (host: string): Promise<CheckboxRule | unde
   return settings.checkboxRules[host];
 };
 
-export const saveCheckboxRule = async (
-  host: string,
-  rule: CheckboxRule
+// 読み込みから書き込みまでが重なると、先に保存した項目を古い値で上書きする。
+let settingsQueue: Promise<void> = Promise.resolve();
+
+const updateSettings = (
+  update: (settings: ExtensionSettings) => ExtensionSettings
 ): Promise<void> => {
-  const settings = await getSettings();
-  const nextSettings = {
+  const task = settingsQueue.then(async () => saveSettings(update(await getSettings())));
+  settingsQueue = task.catch(() => undefined);
+  return task;
+};
+
+export const saveCheckboxRule = (host: string, rule: CheckboxRule): Promise<void> =>
+  updateSettings((settings) => ({
     ...settings,
-    checkboxRules: {
-      ...settings.checkboxRules,
-      [host]: rule
-    }
-  };
+    checkboxRules: { ...settings.checkboxRules, [host]: rule }
+  }));
 
-  await saveSettings(nextSettings);
-};
-
-export const savePointRecoveryNotificationEnabled = async (
-  enabled: boolean
-): Promise<void> => {
-  const settings = await getSettings();
-  const nextSettings = { ...settings, pointRecoveryNotificationEnabled: enabled };
-
-  await saveSettings(nextSettings);
-};
+export const savePointRecoveryNotificationEnabled = (enabled: boolean): Promise<void> =>
+  updateSettings((settings) => ({ ...settings, pointRecoveryNotificationEnabled: enabled }));
 
 export const isPointRecoveryNotificationEnabled = async (): Promise<boolean> => {
   const settings = await getSettings();

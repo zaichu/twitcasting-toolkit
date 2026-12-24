@@ -102,13 +102,19 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 
 export type PointRecoverySnapshot = {
   userId: string;
+  // 取得を始めた時刻。以前の版が保存した記録には無い。
+  observedAt?: number;
   availablePoints?: number;
+  ownedPoints?: number;
   hasPendingRecovery: boolean;
   remainingText?: string;
 };
 
 export const POINT_RECOVERY_LOGGED_IN_USER_ID_KEY = "twitCastingToolkitLoggedInUserId";
 export const POINT_RECOVERY_SNAPSHOT_KEY = "twitCastingToolkitPointRecoverySnapshot";
+
+const isOptionalNumber = (value: unknown): boolean =>
+  value === undefined || typeof value === "number";
 
 export const isPointRecoverySnapshot = (value: unknown): value is PointRecoverySnapshot => {
   if (!value || typeof value !== "object") {
@@ -121,9 +127,12 @@ export const isPointRecoverySnapshot = (value: unknown): value is PointRecoveryS
     typeof snapshot.userId === "string" &&
     snapshot.userId.length > 0 &&
     typeof snapshot.hasPendingRecovery === "boolean" &&
-    (snapshot.availablePoints === undefined
-      ? snapshot.hasPendingRecovery && !!snapshot.remainingText
-      : typeof snapshot.availablePoints === "number") &&
+    isOptionalNumber(snapshot.observedAt) &&
+    isOptionalNumber(snapshot.availablePoints) &&
+    isOptionalNumber(snapshot.ownedPoints) &&
+    (snapshot.availablePoints !== undefined ||
+      snapshot.ownedPoints !== undefined ||
+      (snapshot.hasPendingRecovery && !!snapshot.remainingText)) &&
     (snapshot.remainingText === undefined || typeof snapshot.remainingText === "string")
   );
 };

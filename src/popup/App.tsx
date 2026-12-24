@@ -12,14 +12,18 @@ import { ItemSenderPanel } from "./components/ItemSenderPanel";
 export const App = () => {
   const [activeTool, setActiveTool] = useState<Tool>("item-sender");
   const [error, setError] = useState<string>();
+  const [settingsStatus, setSettingsStatus] = useState<"loading" | "ready" | "failed">("loading");
   const { tab, refreshTab } = useActiveTab();
   const checkbox = useCheckbox({ tab, setError });
   const itemSender = useItemSender({ tab, setError });
 
-  const syncNotificationSetting = async () => {
-    const settings = await getSettings();
-    itemSender.syncNotificationSetting(settings.pointRecoveryNotificationEnabled);
-    return settings;
+  const loadSettings = async (): Promise<ExtensionSettings | undefined> => {
+    try {
+      return await getSettings();
+    } catch {
+      setSettingsStatus("failed");
+      return undefined;
+    }
   };
 
   const refreshActiveTab = async () => refreshTab();
@@ -29,24 +33,30 @@ export const App = () => {
     itemSender.clearItemState();
   };
 
-  const syncCheckboxState = async (settings: ExtensionSettings, activeTab: ActiveTab) => {
-    checkbox.syncRuleFromSettings(settings, activeTab.host);
-    await checkbox.loadCheckboxState(activeTab);
+  const syncSettings = (settings: ExtensionSettings, activeTab: ActiveTab | undefined) => {
+    itemSender.syncNotificationSetting(settings.pointRecoveryNotificationEnabled);
+    if (activeTab) {
+      checkbox.syncRuleFromSettings(settings, activeTab.host);
+    }
+    setSettingsStatus("ready");
   };
 
   const refresh = async () => {
     setError(undefined);
 
-    const settings = await syncNotificationSetting();
-
+    const settings = await loadSettings();
     const activeTab = await refreshActiveTab();
+
+    if (settings) {
+      syncSettings(settings, activeTab);
+    }
 
     if (!activeTab) {
       clearPopupState();
       return;
     }
 
-    await syncCheckboxState(settings, activeTab);
+    await checkbox.loadCheckboxState(activeTab);
   };
 
   useEffect(() => {
@@ -87,11 +97,15 @@ export const App = () => {
         </button>
       </nav>
 
+      {settingsStatus === "failed" && (
+        <p className="status error">設定を読み込めませんでした。開き直してください。</p>
+      )}
       {error && <p className="status error">{error}</p>}
 
       {activeTool === "checkbox" ? (
         <CheckboxPanel
           tab={tab}
+          settingsReady={settingsStatus === "ready"}
           checkboxDisabled={checkbox.checkboxDisabled}
           checkboxState={checkbox.checkboxState}
           checkboxRule={checkbox.checkboxRule}
@@ -99,7 +113,11 @@ export const App = () => {
           onUpdateRule={(nextRule) => void checkbox.updateCheckboxRule(nextRule)}
         />
       ) : (
-        <ItemSenderPanel tab={tab} itemSender={itemSender} />
+        <ItemSenderPanel
+          tab={tab}
+          settingsReady={settingsStatus === "ready"}
+          itemSender={itemSender}
+        />
       )}
     </main>
   );
