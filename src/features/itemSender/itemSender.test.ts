@@ -171,6 +171,55 @@ describe("itemSender", () => {
     );
   });
 
+  it("取得した一覧と表示中の候補に有効なIDがなければ埋め込み候補を使う", async () => {
+    setBroadcasterMeta("caster");
+    setEmbeddedItemBox({ items: [COIN_ITEM] }, "caster");
+    document.body.insertAdjacentHTML("beforeend", `
+      <a href="javascript:giftItem('caster', ' ', true)" class="tw-item-list-item">
+        <span class="tw-item-list-item-name">お茶</span>
+      </a>`);
+    stubFetchResponse(`
+      <div class="tw-item-list-item"><span class="tw-item-list-item-name">ケーキ</span></div>
+      <a href="javascript:giftItem('', 'tea', true)" class="tw-item-list-item">
+        <span class="tw-item-list-item-name">お茶</span>
+      </a>`);
+
+    const { candidates } = await listItemCandidates();
+    expect(candidates).toMatchObject([{ userId: "caster", itemId: COIN_ITEM.item_id }]);
+  });
+
+  it("埋め込みデータの空白IDや送信先のない呼び出しを候補にしない", async () => {
+    document.body.innerHTML =
+      embeddedItemBoxScript({ items: [COIN_ITEM] }, " ") +
+      embeddedItemBoxScript({ items: [{ ...COIN_ITEM, item_id: " " }] }, "caster") +
+      `<script>initItemBoxWebUI(null, {"items":[{"name":"お茶","item_id":"tea"}]})</script>`;
+
+    expect((await listItemCandidates()).candidates).toEqual([]);
+  });
+
+  it.each([50, 0])("一覧取得が失敗したら初期残高よりポイントページの %i pt を優先する", async (points) => {
+    setBroadcasterMeta("caster");
+    document.body.innerHTML = `
+      <nav class="tw-global-header" data-user-id="viewer"></nav>
+      ${embeddedItemBoxScript({ items: [COIN_ITEM], available_point: 500 }, "caster")}`;
+    vi.stubGlobal("fetch", async (url: string) => url === "/viewer/points"
+      ? new Response(`<p>利用可能ポイント ${points} pt</p>`)
+      : new Response("", { status: 503 }));
+
+    expect((await listWithPoints()).pointStatus?.availablePoints).toBe(points);
+  });
+
+  it("利用可能ポイントは一覧、ポイントページ、表示中のページ、初期値の順で使う", async () => {
+    document.body.innerHTML = `
+      <div id="tw-item-window-data">利用可能ポイント 200 pt</div>
+      ${embeddedItemBoxScript({ items: [], available_point: 500 }, "caster")}`;
+    const account = Promise.resolve({ availablePoints: 50 });
+
+    expect((await getPointStatus({ availablePoints: 0 }, account))?.availablePoints).toBe(0);
+    expect((await getPointStatus(undefined, account))?.availablePoints).toBe(50);
+    expect((await getPointStatus())?.availablePoints).toBe(200);
+  });
+
   it("returns available points from the TwitCasting item window", async () => {
     setBroadcasterMeta();
     const fetchMock = stubFetchResponse(`

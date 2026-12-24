@@ -98,13 +98,11 @@ export const runItemSendInMainWorld = async (
       };
 
       const hasInsufficientPointsMessage = (): boolean => {
-        const selectors = ["#tw-item-window-data", ".tw-snackbar"];
-
-        return selectors.some((selector) => {
-          const element = document.querySelector<HTMLElement>(selector);
-
-          return Boolean(element && element.textContent?.includes(insufficientPointsMessage));
-        });
+        const notices = document.querySelectorAll<HTMLElement>("#tw-item-window-data, .tw-snackbar");
+        return Array.from(notices).some((element) =>
+          isVisibleElement(element) &&
+          (element.innerText ?? element.textContent)?.includes(insufficientPointsMessage)
+        );
       };
 
       const waitForSendReadyState = async (): Promise<
@@ -204,7 +202,17 @@ export const runItemSendInMainWorld = async (
         }
 
         const { button } = sendReadyState;
-        if (!pressElement(button, () => matchesSendForm(button))) {
+        const canSend = () =>
+          matchesSendForm(button) &&
+          !button.closest('[data-sendable="false"]') &&
+          !hasInsufficientPointsMessage();
+        if (!pressElement(button, canSend)) {
+          if (hasInsufficientPointsMessage()) {
+            return insufficientPointsMessage;
+          }
+          if (button.closest('[data-sendable="false"]')) {
+            return "現在このアイテムは送信できません";
+          }
           return "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした";
         }
 
