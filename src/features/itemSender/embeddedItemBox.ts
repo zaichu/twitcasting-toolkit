@@ -126,11 +126,8 @@ const readEmbeddedItemBoxCall = (
   initIndex: number
 ): EmbeddedItemBoxCall | undefined => {
   const openParenIndex = scriptText.indexOf("(", initIndex);
-  const firstQuoteOffset = scriptText.slice(openParenIndex + 1).search(/["']/);
-  const userId =
-    firstQuoteOffset >= 0
-      ? readQuotedStringAt(scriptText, openParenIndex + 1 + firstQuoteOffset)
-      : parsePageVariableUserId();
+  const firstArgument = scriptText.slice(openParenIndex + 1).trimStart();
+  const userId = readQuotedStringAt(firstArgument, 0);
   const itemsKeyIndex = scriptText.indexOf('"items"', openParenIndex);
   const objectStartIndex = scriptText.lastIndexOf("{", itemsKeyIndex);
 

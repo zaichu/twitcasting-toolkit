@@ -98,7 +98,7 @@ export const getDomItemCandidates = (root: ParentNode = document): ItemCandidate
         imageUrl: getTwitCastingItemImageUrl(element)
       };
     })
-    .filter((candidate) => candidate.label.length > 0);
+    .filter((candidate) => candidate.label && candidate.userId?.trim() && candidate.itemId?.trim());
 };
 
 export const getTargetUserId = (): string | undefined => {
@@ -122,7 +122,7 @@ const toItemCandidates = (data: EmbeddedItemBoxData, userId: string): ItemCandid
         const imageUrl =
           typeof item.image_url === "string" ? toAbsoluteUrl(item.image_url) : undefined;
 
-        if (!itemId || !name) {
+        if (!itemId?.trim() || !name) {
           return undefined;
         }
 
@@ -145,7 +145,7 @@ const getEmbeddedItemBoxCandidates = (): ItemCandidate[] => {
   const candidates: ItemCandidate[] = [];
 
   for (const call of readEmbeddedItemBoxCalls(document)) {
-    if (call.userId) {
+    if (call.userId?.trim()) {
       candidates.push(...toItemCandidates(call.data, call.userId));
     }
   }

@@ -19,8 +19,8 @@ const CHECKBOX_STATE = {
   disabled: 0
 };
 
-const CANDIDATE_A = { index: 0, label: "お茶", point: 50 };
-const CANDIDATE_B = { index: 1, label: "ケーキ", point: 100 };
+const CANDIDATE_A = { index: 0, label: "お茶", point: 50, userId: "caster", itemId: "tea" };
+const CANDIDATE_B = { index: 1, label: "ケーキ", point: 100, userId: "caster", itemId: "cake" };
 
 const createChromeMock = (): ChromeMock => ({
   tabs: { query: vi.fn(), sendMessage: vi.fn() },
@@ -157,6 +157,52 @@ describe("popup 表示の characterization", () => {
     fireEvent.click(second);
     expect(first).toHaveAttribute("aria-selected", "false");
     expect(second).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("一覧の順序が変わっても選んだ送信先とアイテムに指定回数を送る", async () => {
+    setupPopup({
+      listResult: {
+        candidates: [CANDIDATE_A, CANDIDATE_B],
+        pointStatus: { availablePoints: 500 }
+      }
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("option", { name: /ケーキ/ }));
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({
+      candidates: [{ ...CANDIDATE_B, index: 0 }, { ...CANDIDATE_A, index: 1 }]
+    });
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    const execute = screen.getByRole("button", { name: "実行" });
+    await waitFor(() => expect(execute).toBeEnabled());
+    fireEvent.click(execute);
+    await waitFor(() => expect(execute).toBeEnabled());
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", count: 5 }] })
+    );
+  });
+
+  it.each([
+    { ...CANDIDATE_A, userId: "other" },
+    { ...CANDIDATE_B, index: 0 }
+  ])("$userId / $itemId に置き換わったら選び直すまで送らない", async (replacement) => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A], pointStatus: { availablePoints: 500 } } });
+    render(<App />);
+    await screen.findByRole("option");
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    chromeMock.tabs.sendMessage.mockResolvedValue({ candidates: [replacement] });
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    await waitFor(() => expect(screen.getByRole("option")).toBeEnabled());
+    const execute = screen.getByRole("button", { name: "実行" });
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect(execute).toBeDisabled();
+    fireEvent.click(execute);
+    expect(chromeMock.scripting.executeScript).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option"));
+    expect(execute).toBeEnabled();
+    expect(screen.getByRole("spinbutton")).toHaveValue(1);
   });
 
   it("4a. ポイントサマリーに所有ポイントと消費が反映される", async () => {
@@ -420,7 +466,7 @@ describe("popup 表示の characterization", () => {
     await screen.findByRole("option", { name: /お茶/ });
     fireEvent.click(screen.getByRole("button", { name: "実行" }));
     fireEvent.click(screen.getByRole("button", { name: "チェック" }));
-    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_A, CANDIDATE_B] });
     fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
     await screen.findByRole("option", { name: /ケーキ/ });
 
@@ -429,8 +475,7 @@ describe("popup 表示の characterization", () => {
     fireEvent.click(execute);
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(1);
     finish();
-    await screen.findByRole("option", { name: /お茶/ });
-    expect(execute).toBeEnabled();
+    await waitFor(() => expect(execute).toBeEnabled());
   });
 
   it("送信例外は候補の再取得後も残り、再試行で解消する", async () => {
@@ -444,6 +489,7 @@ describe("popup 表示の characterization", () => {
     await screen.findByRole("option", { name: /ケーキ/ });
     expect(screen.getByText(/send failed/)).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("option", { name: /ケーキ/ }));
     fireEvent.click(execute);
     await screen.findByRole("option", { name: /お茶/ });
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(2);

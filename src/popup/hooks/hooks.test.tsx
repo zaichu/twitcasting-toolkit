@@ -118,7 +118,9 @@ describe("popup hooks", () => {
 
   it("再描画前に送信処理を続けて呼んでも一度だけ実行する", async () => {
     setupChrome({
-      sendMessage: async () => ({ candidates: [{ index: 0, label: "お茶" }] })
+      sendMessage: async () => ({
+        candidates: [{ index: 0, label: "お茶", userId: "caster", itemId: "tea" }]
+      })
     });
     const tab = { id: 1, host: "twitcasting.tv" };
     const setError = vi.fn();

@@ -21,6 +21,15 @@ const stubGiftItem = () => {
 };
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
+const showNotice = (text = "必要なポイントが不足しています。") => {
+  const notice = document.createElement("div");
+  notice.className = "tw-snackbar";
+  notice.textContent = text;
+  document.body.append(notice);
+  vi.spyOn(notice, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
+  return notice;
+};
+
 const giftAction = (broadcaster_id = "caster", item_id = "item1", type = "send_gift") =>
   JSON.stringify({ action: { type, broadcaster_id, item_id } });
 
@@ -217,10 +226,66 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toBeTruthy();
   });
 
+  it.each(["最初から", "押下中に"])("%s親要素が送信不可ならクリックしない", async (timing) => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    const parent = document.createElement("div");
+    parent.className = "tw-item-send-post";
+    parent.dataset.sendable = "true";
+    document.body.append(parent);
+    parent.append(button.form!);
+    const disable = () => { parent.dataset.sendable = "false"; };
+    if (timing === "最初から") {
+      disable();
+    } else {
+      button.addEventListener("mousedown", disable);
+    }
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("連続送信中に2件目の通知がポイント不足を示したら止まる", async () => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    showNotice("お知らせ");
+    button.addEventListener("click", () => showNotice());
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+    expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it("押下中に不足通知が現れたらクリックしない", async () => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    button.addEventListener("mousedown", () => showNotice());
+    setupScripting((options) => options.func(options.args[0]));
+
+    expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(0);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("非表示になった不足通知では止まらない", async () => {
+    stubGiftItem();
+    const { click } = placeSendButton();
+    showNotice().hidden = true;
+    setupScripting((options) => options.func(options.args[0]));
+
+    expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   it("不足文言があるときは送信せず不足理由を返す", async () => {
     stubGiftItem();
-    document.body.innerHTML =
-      '<div class="tw-snackbar">必要なポイントが不足しています。</div>';
+    showNotice();
     setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, {

@@ -26,7 +26,8 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const sendInProgress = useRef(false);
   const itemSenderBusy = loadingCandidates || sending;
   const [itemCandidates, setItemCandidates] = useState<ItemCandidate[]>([]);
-  const [selectedItemIndex, setSelectedItemIndex] = useState<number>();
+  // 初回だけ先頭を選ぶ。再取得で選択が外れた後は null のまま選び直しを待つ。
+  const [selectedItem, setSelectedItem] = useState<ItemCandidate | null>();
   const [pointStatus, setPointStatus] = useState<PointStatus>();
   const [itemCount, setItemCount] = useState(1);
   const [itemResult, setItemResult] = useState<ItemSendResult>();
@@ -34,7 +35,8 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
 
   const clearItemState = () => {
     setItemCandidates([]);
-    setSelectedItemIndex(undefined);
+    setSelectedItem(null);
+    setItemCount(1);
     setPointStatus(undefined);
   };
 
@@ -69,20 +71,22 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
       }
       setItemCandidates(result.candidates);
       setPointStatus(result.pointStatus);
-      setSelectedItemIndex((currentIndex) => {
-        if (result.candidates.some((candidate) => candidate.index === currentIndex)) {
-          return currentIndex;
+      setSelectedItem((current) => {
+        if (current === undefined) {
+          return result.candidates[0];
         }
-
-        return result.candidates[0]?.index;
+        if (!current) {
+          return null;
+        }
+        return result.candidates.find((candidate) =>
+          candidate.userId === current.userId && candidate.itemId === current.itemId
+        ) ?? null;
       });
     } catch (error) {
       if (loadId !== latestLoad.current) {
         return;
       }
-      setItemCandidates([]);
-      setSelectedItemIndex(undefined);
-      setPointStatus(undefined);
+      clearItemState();
       const message = `アイテム候補の取得に失敗しました: ${String(error)}`;
       setError(options?.resetResult === false ? (previous) => previous ?? message : message);
     } finally {
@@ -104,10 +108,18 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     }
   };
 
-  const selectedItem = itemCandidates.find((candidate) => candidate.index === selectedItemIndex);
+  const setSelectedItemIndex = (index: number) => {
+    if (!selectedItem) {
+      setItemCount(1);
+    }
+    setSelectedItem(itemCandidates.find((candidate) => candidate.index === index) ?? null);
+  };
+
+  const itemDisabled =
+    !tab || itemSenderBusy || !selectedItem || !selectedItem.userId?.trim() || !selectedItem.itemId?.trim();
 
   const sendItem = async () => {
-    if (!tab || !selectedItem || loadingCandidates || sendInProgress.current) {
+    if (itemDisabled || sendInProgress.current) {
       return;
     }
 
@@ -139,13 +151,12 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const maxItemCount = getMaxItemCountFromPoints(pointStatus?.availablePoints, selectedItem?.point);
   const pointSummaryItems = getPointSummaryItems(pointStatus, selectedItem?.point);
   const displayPointRecovery = pointStatus?.pointRecovery;
-  const itemDisabled = !tab || itemSenderBusy || selectedItemIndex === undefined;
   const maxItemCountDisabled = !tab || itemSenderBusy || maxItemCount === undefined;
 
   return {
     itemSenderBusy,
     itemCandidates,
-    selectedItemIndex,
+    selectedItemIndex: selectedItem?.index,
     setSelectedItemIndex,
     pointSummaryItems,
     displayPointRecovery,

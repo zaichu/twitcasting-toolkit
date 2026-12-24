@@ -129,6 +129,7 @@ export const getPointStatus = async (
   const documentPointStatus = getPointStatusFromDocument(fallbackPointsRoot);
   const availablePoints =
     ajaxPointStatus?.availablePoints ??
+    accountPointStatus?.availablePoints ??
     documentPointStatus?.availablePoints ??
     getAvailablePointsFromEmbeddedScripts();
 
