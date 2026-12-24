@@ -8,6 +8,7 @@ import { formatCheckboxStatus, type ActiveTab } from "../popupHelpers";
 
 type CheckboxPanelProps = {
   tab: ActiveTab | undefined;
+  settingsReady: boolean;
   checkboxDisabled: boolean;
   checkboxState: CheckboxState | CheckboxActionResult | undefined;
   checkboxRule: CheckboxRule;
@@ -17,6 +18,7 @@ type CheckboxPanelProps = {
 
 export const CheckboxPanel = ({
   tab,
+  settingsReady,
   checkboxDisabled,
   checkboxState,
   checkboxRule,
@@ -73,7 +75,7 @@ export const CheckboxPanel = ({
           <input
             type="checkbox"
             checked={checkboxRule.autoApply}
-            disabled={!tab}
+            disabled={!tab || !settingsReady}
             onChange={(event) =>
               onUpdateRule({
                 ...checkboxRule,
@@ -87,7 +89,7 @@ export const CheckboxPanel = ({
           <button
             type="button"
             className={checkboxRule.action === "check" ? "selected" : ""}
-            disabled={!tab}
+            disabled={!tab || !settingsReady}
             onClick={() => onUpdateRule({ ...checkboxRule, action: "check" })}
           >
             選択
@@ -95,7 +97,7 @@ export const CheckboxPanel = ({
           <button
             type="button"
             className={checkboxRule.action === "uncheck" ? "selected" : ""}
-            disabled={!tab}
+            disabled={!tab || !settingsReady}
             onClick={() => onUpdateRule({ ...checkboxRule, action: "uncheck" })}
           >
             解除

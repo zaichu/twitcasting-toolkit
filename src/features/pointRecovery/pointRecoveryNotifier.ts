@@ -36,6 +36,7 @@ export const isPointRecoveryObservedMessage = (
 import {
   extractPointRecoveryRemainingText,
   parseAvailablePointsFromText,
+  parseOwnedPointsFromHtml,
   parseRemainingMillisecondsFromText
 } from "../point/pointText";
 
@@ -51,16 +52,22 @@ export const stripHtmlToText = (html: string): string => {
 
 export const buildPointRecoverySnapshot = ({
   userId,
+  observedAt,
   availablePoints,
+  ownedPoints,
   remainingText
 }: {
   userId: string;
+  observedAt: number;
   availablePoints?: number;
+  ownedPoints?: number;
   remainingText?: string;
 }): PointRecoverySnapshot | undefined => {
   const snapshot = {
     userId,
+    observedAt,
     availablePoints,
+    ownedPoints,
     hasPendingRecovery: remainingText !== undefined,
     remainingText
   };
@@ -69,23 +76,36 @@ export const buildPointRecoverySnapshot = ({
 
 export const parsePointRecoverySnapshotFromHtml = (
   html: string,
-  userId: string
+  userId: string,
+  observedAt: number
 ): PointRecoverySnapshot | undefined => {
   const text = stripHtmlToText(html);
 
   return buildPointRecoverySnapshot({
     userId,
+    observedAt,
     availablePoints: parseAvailablePointsFromText(text),
+    ownedPoints: parseOwnedPointsFromHtml(html),
     remainingText: extractPointRecoveryRemainingText(text)
   });
 };
+
+// 取得が重なると、先に始めた古い結果が後から届くことがある。
+export const isStaleObservation = (
+  previous: PointRecoverySnapshot | undefined,
+  current: PointRecoverySnapshot
+): boolean =>
+  previous?.userId === current.userId && (current.observedAt ?? 0) < (previous.observedAt ?? 0);
 
 export const didPointRecoveryComplete = (
   previous: PointRecoverySnapshot | undefined,
   current: PointRecoverySnapshot,
   options?: { alwaysNotifyIfNotPending?: boolean }
 ): boolean => {
-  if (current.hasPendingRecovery || current.availablePoints === undefined) {
+  if (
+    current.hasPendingRecovery ||
+    (current.availablePoints === undefined && current.ownedPoints === undefined)
+  ) {
     return false;
   }
 

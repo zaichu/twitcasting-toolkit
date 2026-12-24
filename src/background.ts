@@ -2,6 +2,7 @@ import type { PointRecoverySnapshot } from "./extensionTypes";
 import {
   didPointRecoveryComplete,
   getNextCheckDelayMs,
+  isStaleObservation,
   isPointRecoveryObservedMessage,
   parsePointRecoverySnapshotFromHtml,
   POINT_RECOVERY_RECHECK_ALARM_NAME,
@@ -45,7 +46,10 @@ const showRecoveryBadge = async (): Promise<void> => {
   }
 };
 
-const notifyPointRecoveryCompleted = async (availablePoints: number | undefined): Promise<void> => {
+const formatPoints = ({ availablePoints, ownedPoints }: PointRecoverySnapshot): string =>
+  availablePoints !== undefined ? `利用可能 ${availablePoints} pt` : `所有 ${ownedPoints} pt`;
+
+const notifyPointRecoveryCompleted = async (snapshot: PointRecoverySnapshot): Promise<void> => {
   await showRecoveryBadge();
 
   try {
@@ -54,10 +58,7 @@ const notifyPointRecoveryCompleted = async (availablePoints: number | undefined)
       // service worker では相対パスの iconUrl を解決できないため絶対URLに変換する。
       iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
       title: "TwitCasting Toolkit",
-      message:
-        availablePoints !== undefined
-          ? `無料コインが回復しました(利用可能 ${availablePoints} pt)`
-          : "無料コインが回復しました"
+      message: `無料コインが回復しました(${formatPoints(snapshot)})`
     });
   } catch (error) {
     console.error("[TwitCasting Toolkit] 通知の作成に失敗しました", error);
@@ -87,6 +88,10 @@ const runEvaluation = async (
   options?: { alwaysNotifyIfNotPending?: boolean }
 ): Promise<void> => {
   const previousSnapshot = await getPointRecoverySnapshot();
+  if (isStaleObservation(previousSnapshot, currentSnapshot)) {
+    return;
+  }
+
   const shouldNotify =
     didPointRecoveryComplete(previousSnapshot, currentSnapshot, options) &&
     (await isPointRecoveryNotificationEnabled());
@@ -97,7 +102,7 @@ const runEvaluation = async (
 
   await savePointRecoverySnapshot(currentSnapshot);
   if (shouldNotify) {
-    await notifyPointRecoveryCompleted(currentSnapshot.availablePoints);
+    await notifyPointRecoveryCompleted(currentSnapshot);
   }
   await scheduleRecheck(currentSnapshot);
 };
@@ -126,6 +131,7 @@ const checkPointRecovery = async (trigger: string): Promise<void> => {
     return;
   }
 
+  const observedAt = Date.now();
   let html: string;
 
   try {
@@ -142,7 +148,7 @@ const checkPointRecovery = async (trigger: string): Promise<void> => {
     return;
   }
 
-  const currentSnapshot = parsePointRecoverySnapshotFromHtml(html, userId);
+  const currentSnapshot = parsePointRecoverySnapshotFromHtml(html, userId, observedAt);
   if (!currentSnapshot) {
     return;
   }

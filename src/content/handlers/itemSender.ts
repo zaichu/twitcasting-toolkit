@@ -15,10 +15,16 @@ import type { ContentMessageHandler } from "./types";
 // popup 操作でポイント情報が取得できたタイミングで、その内容を background の
 // スナップショットにも反映させる。background のポイント状態確認は定期実行が
 // 基本のため、これが無いと popup を使うだけでは回復待ち検知が始まらない。
-const notifyBackgroundOfPointRecovery = (userId: string, pointStatus: PointStatus): void => {
+const notifyBackgroundOfPointRecovery = (
+  userId: string,
+  pointStatus: PointStatus,
+  observedAt: number
+): void => {
   const snapshot = buildPointRecoverySnapshot({
     userId,
+    observedAt,
     availablePoints: pointStatus.availablePoints,
+    ownedPoints: pointStatus.ownedPoints,
     remainingText: pointStatus.pointRecovery?.remainingText
   });
   if (!snapshot) {
@@ -38,6 +44,7 @@ const notifyBackgroundOfPointRecovery = (userId: string, pointStatus: PointStatu
 
 export const handleItemSenderList: ContentMessageHandler = (_message, _sender, sendResponse) => {
   const userId = getLoggedInUserId();
+  const observedAt = Date.now();
   const accountPromise = getAccountPointStatus(userId);
   listItemCandidates()
     .then(async ({ candidates, ajaxPointStatus }) => {
@@ -46,7 +53,7 @@ export const handleItemSenderList: ContentMessageHandler = (_message, _sender, s
       // 表示用に補ったページ上の残高だけでは回復完了を判定できない。
       const accountStatus = await accountPromise;
       if (userId && accountStatus) {
-        notifyBackgroundOfPointRecovery(userId, accountStatus);
+        notifyBackgroundOfPointRecovery(userId, accountStatus, observedAt);
       }
       sendResponse(result);
     })

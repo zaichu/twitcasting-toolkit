@@ -294,6 +294,46 @@ describe("popup 表示の characterization", () => {
     );
   });
 
+  it("設定を読み込み終わるまで通知と自動適用は操作できない", async () => {
+    setupPopup();
+    let resolveSettings: (value: unknown) => void = () => undefined;
+    chromeMock.storage.sync.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSettings = resolve;
+      })
+    );
+    render(<App />);
+
+    const notification = () => screen.getByRole("checkbox", { name: /無料コイン回復通知/ });
+    expect(notification()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    expect(screen.getByRole("checkbox", { name: /このホストで自動適用/ })).toBeDisabled();
+
+    await act(async () =>
+      resolveSettings({
+        [SETTINGS_KEY]: { checkboxRules: {}, pointRecoveryNotificationEnabled: false }
+      })
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /このホストで自動適用/ })).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    expect(notification()).toBeEnabled();
+    expect(notification()).not.toBeChecked();
+  });
+
+  it("設定を読み込めなくてもアイテムは使え、設定の操作だけ止めて知らせる", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    chromeMock.storage.sync.get.mockRejectedValue(new Error("storage unavailable"));
+    render(<App />);
+
+    expect(await screen.findByRole("option", { name: /お茶/ })).toBeInTheDocument();
+    expect(screen.getByText(/設定を読み込めませんでした/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /無料コイン回復通知/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "実行" })).toBeEnabled();
+  });
+
   it("6b. 通知トグルの保存に失敗するとエラー表示し元に戻る", async () => {
     setupPopup({
       settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: false },

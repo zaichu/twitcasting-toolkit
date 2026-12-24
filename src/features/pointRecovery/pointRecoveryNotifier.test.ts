@@ -29,13 +29,15 @@ describe("stripHtmlToText", () => {
 });
 
 const userId = "viewer1";
+const observedAt = 1000;
 
 describe("buildPointRecoverySnapshot", () => {
   it("残り時間があれば回復待ちのスナップショットを返す", () => {
     expect(
-      buildPointRecoverySnapshot({ userId, availablePoints: 500, remainingText: "あと1時間で" })
+      buildPointRecoverySnapshot({ userId, observedAt, availablePoints: 500, remainingText: "あと1時間で" })
     ).toEqual({
       userId,
+      observedAt,
       availablePoints: 500,
       hasPendingRecovery: true,
       remainingText: "あと1時間で"
@@ -43,8 +45,9 @@ describe("buildPointRecoverySnapshot", () => {
   });
 
   it("残り時間が無ければ回復待ちでないスナップショットを返す", () => {
-    expect(buildPointRecoverySnapshot({ userId, availablePoints: 100 })).toEqual({
+    expect(buildPointRecoverySnapshot({ userId, observedAt, availablePoints: 100 })).toEqual({
       userId,
+      observedAt,
       availablePoints: 100,
       hasPendingRecovery: false,
       remainingText: undefined
@@ -54,17 +57,45 @@ describe("buildPointRecoverySnapshot", () => {
 
 describe("parsePointRecoverySnapshotFromHtml", () => {
   it("ポイントも残り時間もないページでは観測結果を作らない", () => {
-    expect(parsePointRecoverySnapshotFromHtml("<p>ログイン</p>", userId)).toBeUndefined();
+    expect(parsePointRecoverySnapshotFromHtml("<p>ログイン</p>", userId, observedAt)).toBeUndefined();
   });
 
   it("HTML全体からスナップショットを取得する", () => {
     const html = `<div>利用可能ポイント <b>500</b></div><div>あと1時間で600ptに回復</div>`;
 
-    expect(parsePointRecoverySnapshotFromHtml(html, userId)).toEqual({
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toEqual({
       userId,
+      observedAt,
       availablePoints: 500,
       hasPendingRecovery: true,
       remainingText: "あと1時間で"
+    });
+  });
+
+  it("所有ポイントは、ポイントの行の数だけを利用可能ポイントと分けて取る", () => {
+    const html = `
+      <ul class="tw-point-having-props-display">
+        <li>
+          <span class="tw-point-having-props-display__name"><span>コンティニューコイン</span></span>
+          <span class="tw-point-having-props-display__amount">7</span>
+        </li>
+        <li>
+          <span class="tw-point-having-props-display__name">
+            <span>ポイント</span>
+            <span class="tw-point-having-props-display__desc">有料ポイント 5 含む</span>
+          </span>
+          <span class="tw-point-having-props-display__amount">1,<b>102</b></span>
+        </li>
+      </ul>
+    `;
+
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toEqual({
+      userId,
+      observedAt,
+      availablePoints: undefined,
+      ownedPoints: 1102,
+      hasPendingRecovery: false,
+      remainingText: undefined
     });
   });
 
@@ -75,7 +106,7 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
       </div>
     `;
 
-    const snapshot = parsePointRecoverySnapshotFromHtml(html, userId);
+    const snapshot = parsePointRecoverySnapshotFromHtml(html, userId, observedAt);
 
     expect(snapshot?.hasPendingRecovery).toBe(true);
     expect(snapshot?.remainingText).toBeDefined();

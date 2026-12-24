@@ -22,6 +22,16 @@ describe("checkboxTools", () => {
     });
   });
 
+  it("無効な fieldset の中は無効として数え、変更しない", () => {
+    document.body.innerHTML = '<fieldset disabled><input type="checkbox" /></fieldset>';
+    const checkbox = document.querySelector<HTMLInputElement>("input")!;
+    const onChange = vi.fn();
+    checkbox.addEventListener("change", onChange);
+
+    expect(runCheckboxAction("check")).toEqual({ total: 1, checked: 0, disabled: 1, changed: 0 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("changes enabled checkboxes and emits input/change events", () => {
     document.body.innerHTML = '<input type="checkbox" />';
     const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]');

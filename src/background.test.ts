@@ -357,10 +357,81 @@ describe("background: 無料コイン回復バッジ", () => {
     onAlarmHandler({ name: POINT_RECOVERY_WATCH_ALARM_NAME });
     await vi.waitFor(() =>
       expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
-        [POINT_RECOVERY_SNAPSHOT_KEY]: currentSnapshot
+        [POINT_RECOVERY_SNAPSHOT_KEY]: expect.objectContaining(currentSnapshot)
       })
     );
     expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("所有ポイントだけのページでも回復を通知する", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(`
+            <ul class="tw-point-having-props-display"><li>
+              <span class="tw-point-having-props-display__name"><span>ポイント</span></span>
+              <span class="tw-point-having-props-display__amount">102</span>
+            </li></ul>
+          `)
+      )
+    );
+
+    onAlarmHandler({ name: POINT_RECOVERY_WATCH_ALARM_NAME });
+
+    await vi.waitFor(() =>
+      expect(chromeMock.notifications.create).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ message: expect.stringContaining("所有 102 pt") })
+      )
+    );
+    expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
+      [POINT_RECOVERY_SNAPSHOT_KEY]: expect.objectContaining({
+        ownedPoints: 102,
+        hasPendingRecovery: false
+      })
+    });
+  });
+
+  it("保存済みより前に取得を始めた結果は捨てる", async () => {
+    chromeMock.storage.local.get.mockResolvedValue({
+      [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: "viewer1",
+      [POINT_RECOVERY_SNAPSHOT_KEY]: { ...previousSnapshot, observedAt: 2000 }
+    });
+    const observe = (observedAt: number) =>
+      onMessageHandler({
+        feature: POINT_RECOVERY_FEATURE,
+        type: POINT_RECOVERY_OBSERVED_TYPE,
+        snapshot: { ...currentSnapshot, observedAt }
+      });
+
+    observe(1000);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(chromeMock.notifications.create).not.toHaveBeenCalled();
+    expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
+
+    observe(3000);
+    await vi.waitFor(() => expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1));
+  });
+
+  it("定期確認の取得中に新しい観測を保存したら、遅れた結果を捨てる", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        chromeMock.storage.local.get.mockResolvedValue({
+          [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: "viewer1",
+          [POINT_RECOVERY_SNAPSHOT_KEY]: { ...previousSnapshot, observedAt: Date.now() + 1000 }
+        });
+        return new Response("<p>利用可能ポイント 100 pt</p>");
+      })
+    );
+
+    onAlarmHandler({ name: POINT_RECOVERY_WATCH_ALARM_NAME });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fetch).toHaveBeenCalled();
+    expect(chromeMock.notifications.create).not.toHaveBeenCalled();
+    expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
   });
 
   it("起動時に満タンなら初回でも通知する", async () => {

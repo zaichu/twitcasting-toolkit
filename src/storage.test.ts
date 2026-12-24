@@ -167,6 +167,24 @@ describe("storage Facade", () => {
   });
 
   describe("point recovery notification setting storage", () => {
+    it("自動適用と通知の保存が重なっても両方残る", async () => {
+      let stored: Record<string, unknown> = {};
+      chromeMock.storage.sync.get.mockImplementation(async () => stored);
+      chromeMock.storage.sync.set.mockImplementation(async (value) => {
+        stored = value as Record<string, unknown>;
+      });
+
+      await Promise.all([
+        saveCheckboxRule("twitcasting.tv", { autoApply: true, action: "check" }),
+        savePointRecoveryNotificationEnabled(false)
+      ]);
+
+      await expect(getSettings()).resolves.toEqual({
+        checkboxRules: { "twitcasting.tv": { autoApply: true, action: "check" } },
+        pointRecoveryNotificationEnabled: false
+      });
+    });
+
     it("チェックボックスのルールを消さずに保存する", async () => {
       chromeMock.storage.sync.get.mockResolvedValue({
         [SETTINGS_KEY]: {

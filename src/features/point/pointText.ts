@@ -92,6 +92,17 @@ export const parsePaidPointsFromText = (text: string): number | undefined => {
   return toNumber(match[1]);
 };
 
+// service worker には DOMParser が無いため、ポイントページの所有欄を文字列から読む。
+export const parseOwnedPointsFromHtml = (html: string): number | undefined => {
+  const list = html.match(/tw-point-having-props-display\b[\s\S]*?<\/ul>/)?.[0] ?? "";
+  const row = list
+    .split(/<li\b/i)
+    .find((item) => /__name\b[\s\S]*ポイント[\s\S]*__amount\b/.test(item));
+  const amount = row?.match(/__amount\b[^>]*>([\s\S]*?)<\/span>/)?.[1];
+
+  return getNumberFromText(amount?.replace(/<[^>]+>/g, ""));
+};
+
 export const getNumberFromText = (text: string | undefined): number | undefined => {
   if (!text) {
     return undefined;
