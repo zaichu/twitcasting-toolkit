@@ -69,11 +69,13 @@ const readQuotedStringAt = (source: string, startIndex: number): string | undefi
   return undefined;
 };
 
-const readBalancedObjectAt = (source: string, startIndex: number): string | undefined => {
-  if (source[startIndex] !== "{") {
+const readBalancedAt = (source: string, startIndex: number): string | undefined => {
+  const open = source[startIndex];
+  if (open !== "{" && open !== "(") {
     return undefined;
   }
 
+  const close = open === "{" ? "}" : ")";
   let depth = 0;
   let quote: string | undefined;
   let escaped = false;
@@ -99,17 +101,17 @@ const readBalancedObjectAt = (source: string, startIndex: number): string | unde
       continue;
     }
 
-    if (character === '"' || character === "'") {
+    if (character === '"' || character === "'" || character === "`") {
       quote = character;
       continue;
     }
 
-    if (character === "{") {
+    if (character === open) {
       depth += 1;
       continue;
     }
 
-    if (character === "}") {
+    if (character === close) {
       depth -= 1;
 
       if (depth === 0) {
@@ -121,26 +123,21 @@ const readBalancedObjectAt = (source: string, startIndex: number): string | unde
   return undefined;
 };
 
-const readEmbeddedItemBoxCall = (
-  scriptText: string,
-  initIndex: number
-): EmbeddedItemBoxCall | undefined => {
-  const openParenIndex = scriptText.indexOf("(", initIndex);
-  const firstArgument = scriptText.slice(openParenIndex + 1).trimStart();
-  const userId = readQuotedStringAt(firstArgument, 0);
-  const itemsKeyIndex = scriptText.indexOf('"items"', openParenIndex);
-  const objectStartIndex = scriptText.lastIndexOf("{", itemsKeyIndex);
+const readEmbeddedItemBoxCall = (callText: string): EmbeddedItemBoxCall | undefined => {
+  const itemsKeyIndex = callText.indexOf('"items"');
+  const objectStartIndex = callText.lastIndexOf("{", itemsKeyIndex);
 
-  if (itemsKeyIndex < 0 || objectStartIndex < openParenIndex) {
+  if (itemsKeyIndex < 0 || objectStartIndex < 0) {
     return undefined;
   }
 
-  const objectText = readBalancedObjectAt(scriptText, objectStartIndex);
+  const objectText = readBalancedAt(callText, objectStartIndex);
 
   if (!objectText) {
     return undefined;
   }
 
+  const userId = readQuotedStringAt(callText.slice(1).trimStart(), 0);
   try {
     return { data: JSON.parse(objectText) as EmbeddedItemBoxData, userId };
   } catch {
@@ -162,13 +159,17 @@ export const readEmbeddedItemBoxCalls = (root: Document): EmbeddedItemBoxCall[] 
         break;
       }
 
-      const call = readEmbeddedItemBoxCall(scriptText, initIndex);
+      const openParenIndex = initIndex + INIT_ITEM_BOX_WEB_UI_CALL.length - 1;
+      const callText = readBalancedAt(scriptText, openParenIndex);
+      searchFrom = openParenIndex + (callText?.length ?? 1);
+      if (!callText) {
+        continue;
+      }
 
+      const call = readEmbeddedItemBoxCall(callText);
       if (call) {
         calls.push(call);
       }
-
-      searchFrom = initIndex + INIT_ITEM_BOX_WEB_UI_CALL.length;
     }
   }
 

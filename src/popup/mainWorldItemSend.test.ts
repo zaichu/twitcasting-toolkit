@@ -325,6 +325,57 @@ describe("runItemSendInMainWorld", () => {
     }
   });
 
+  it("2回目の送信画面を開く処理で例外が起きても押下済みの回数を返す", async () => {
+    const giftItem = vi.fn().mockReturnValueOnce(undefined).mockImplementationOnce(() => {
+      throw new Error("page error");
+    });
+    vi.stubGlobal("giftItem", giftItem);
+    const { click } = placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ requested: 2, sent: 1 });
+    expect(result.stoppedReason).toBeTruthy();
+    expect(result.stoppedReason).not.toContain("page error");
+  });
+
+  it("クリック中の例外では押された可能性を伝え、再試行も次の送信もしない", async () => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    const press = button.click.bind(button);
+    vi.spyOn(button, "click").mockImplementationOnce(press).mockImplementationOnce(() => {
+      press();
+      throw new Error("page error");
+    });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 3 });
+
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ requested: 3, sent: 1 });
+    expect(result.stoppedReason).toMatch(/可能性|かもしれ/);
+  });
+
+  it("次の送信までの待機で例外が起きても直前の押下を数える", async () => {
+    stubGiftItem();
+    const { click } = placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+    const timer = vi.spyOn(window, "setTimeout").mockImplementationOnce(() => {
+      throw new Error("timer error");
+    });
+    try {
+      const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+
+      expect(click).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ requested: 2, sent: 1 });
+      expect(result.stoppedReason).toBeTruthy();
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it("途中で開けなくなったら送れた分だけ数えて止まった理由を返す", async () => {
     (window as unknown as { giftItem?: unknown }).giftItem = vi.fn(() => {
       delete (window as unknown as { giftItem?: unknown }).giftItem;
