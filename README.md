@@ -73,15 +73,7 @@ content script は classic script として読み込まれるため、popup や 
 
 ## 公開パッケージ
 
-Chrome Web Store には `dist/` の中身を zip 化したファイルを提出します。
-
-```bash
-npm test
-npm run typecheck
-npm run package:release
-```
-
-公開名は `public/manifest.json` の `name` に合わせて `TwitCasting Toolkit` です。
+ZIP の作成と提出は [Chrome Web Store の公開手順](docs/chrome-web-store-listing.md#release-checklist)を参照してください。
 
 ## Agent ルール
 

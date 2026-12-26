@@ -8,11 +8,9 @@
 
 ## Agent 分担
 
-- 役割(実装・設計・統合)の担当割り当ては `docs/agent-roles.md` を正本とする
+- 役割と設計担当は `docs/agent-roles.md` を参照する
 - 実装は実装エージェントに委譲する。委譲の手順・依頼テンプレートはユーザーレベルの `agent-delegation` skill を正本とする
 - 統合担当が直接実装してよいのは、ユーザーが明示した場合、または運用ルール・ドキュメント・handoff 文面の小変更に限る
-- ファイル編集前に `git status --short --branch` で作業ブランチを確認し、`main` なら短期ブランチまたは worktree を作ってから進める
-- 実装委譲する作業は原則 `/tmp/twitcasting-toolkit-<topic>` の worktree 上で行う
 
 ## 構成方針
 
