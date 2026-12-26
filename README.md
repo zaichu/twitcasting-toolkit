@@ -31,12 +31,11 @@ TwitCasting の操作を補助するための Chrome 拡張機能です。単一
 
 ## 権限
 
-- `activeTab`: popup から現在の TwitCasting タブへ操作を送るため
 - `scripting`: アイテム送信をページの MAIN world で実行する注入と、content script がまだ入っていない既存タブへの復旧注入のため
 - `storage`: ホスト別の設定、ログイン中ユーザー ID、直近のポイント状態を保存するため
 - `alarms`: 無料コイン回復確認をバックグラウンドで定期実行するため
 - `notifications`: 無料コインの回復完了をデスクトップ通知するため
-- `https://twitcasting.tv/*`, `https://*.twitcasting.tv/*`: TwitCasting 上でのみ content script を動かすため
+- `https://twitcasting.tv/*`, `https://*.twitcasting.tv/*`: popup で現在のタブが TwitCasting かを判定し、対象ページで状態の取得や操作を行うため。バックグラウンドでのポイントページの取得にも使用
 
 ## 開発
 

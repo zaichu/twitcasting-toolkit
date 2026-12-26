@@ -33,7 +33,7 @@ const createChromeMock = (): ChromeMock => ({
 let chromeMock: ChromeMock;
 
 const setupPopup = (options?: {
-  tab?: typeof TWITCASTING_TAB | { id: number; url: string } | null;
+  tab?: { id: number; url?: string } | null;
   settings?: ExtensionSettings;
   // biome-ignore lint/suspicious/noExplicitAny: テスト用モックの戻り値
   checkboxState?: any;
@@ -91,11 +91,17 @@ afterEach(() => {
 });
 
 describe("popup 表示の characterization", () => {
-  it("1. TwitCasting以外のページでは対象外表示になり操作ボタンが無効", async () => {
-    setupPopup({ tab: { id: 7, url: "https://example.com/live" } });
+  it.each([
+    { reason: "TwitCasting 以外の URL", tab: { id: 7, url: "https://example.com/live" } },
+    { reason: "URL を取得できないタブ", tab: { id: 7 } }
+  ])("$reason は対象外と表示し、ページを操作しない", async ({ tab }) => {
+    setupPopup({ tab });
     render(<App />);
 
-    expect(await screen.findByText("TwitCasting ページのみ対応")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /無料コイン回復通知/ })).toBeEnabled()
+    );
+    expect(screen.getByText(/TwitCasting ページのみ対応/)).toBeInTheDocument();
     const listbox = screen.getByRole("listbox", { name: "アイテム" });
     expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "再試行" })).toBeDisabled();
@@ -109,6 +115,33 @@ describe("popup 表示の characterization", () => {
     for (const button of actionButtons) {
       expect(button).toBeDisabled();
     }
+    expect(screen.getByRole("checkbox", { name: /このホストで自動適用/ })).toBeDisabled();
+    expect(chromeMock.tabs.sendMessage).not.toHaveBeenCalled();
+    expect(chromeMock.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it("TwitCasting のサブドメインでも現在のタブから状態と候補を取得し、同じタブに送信する", async () => {
+    const tab = { id: 42, url: "https://live.twitcasting.tv/caster" };
+    setupPopup({ tab, listResult: { candidates: [CANDIDATE_A] } });
+    render(<App />);
+
+    await screen.findByRole("option");
+    expect(chromeMock.tabs.query).toHaveBeenCalledWith({ active: true, currentWindow: true });
+    expect(chromeMock.tabs.sendMessage).toHaveBeenCalledWith(tab.id, {
+      feature: "checkbox",
+      type: "get-state"
+    });
+    expect(chromeMock.tabs.sendMessage).toHaveBeenCalledWith(tab.id, {
+      feature: "item-sender",
+      type: "list"
+    });
+
+    const execute = screen.getByRole("button", { name: "実行" });
+    fireEvent.click(execute);
+    await waitFor(() => expect(execute).toBeEnabled());
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { tabId: tab.id }, world: "MAIN" })
+    );
   });
 
   it("2. 候補0件のとき一覧は空で再試行でき実行は押せない", async () => {
