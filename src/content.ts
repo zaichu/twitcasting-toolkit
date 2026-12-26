@@ -25,6 +25,8 @@ const runOnLoad = (): void => {
 const page = window as Window & { twitCastingToolkitLoaded?: boolean };
 if (!page.twitCastingToolkitLoaded) {
   page.twitCastingToolkitLoaded = true;
+  // 旧版の送信が残り得るため、更新後に receiver だけを注入したページには付けない。
+  document.documentElement.dataset.twitCastingToolkitSendGuard = "true";
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", runOnLoad, { once: true });

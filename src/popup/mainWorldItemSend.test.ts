@@ -51,15 +51,54 @@ const placeSendButton = (action = giftAction()) => {
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  document.documentElement.dataset.twitCastingToolkitSendGuard = "true";
 });
 
 afterEach(() => {
   document.body.innerHTML = "";
+  delete document.documentElement.dataset.twitCastingToolkitSendGuard;
   delete (window as unknown as { giftItem?: unknown }).giftItem;
   vi.unstubAllGlobals();
 });
 
 describe("runItemSendInMainWorld", () => {
+  it("旧版で開かれたページでは送信画面を開かずに再読み込みを案内する", async () => {
+    delete document.documentElement.dataset.twitCastingToolkitSendGuard;
+    const open = vi.fn();
+    vi.stubGlobal("giftItem", open);
+    const { click } = placeSendButton();
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runItemSendInMainWorld(TAB_ID, request);
+
+    expect(open).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toContain("再読み込み");
+  });
+
+  it("連続送信の待機中に別のポップアップから実行しても二重に送らない", async () => {
+    vi.useFakeTimers();
+    try {
+      stubGiftItem();
+      const { click } = placeSendButton();
+      setupScripting((options) => options.func(options.args[0]));
+      const first = runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(click).toHaveBeenCalledOnce();
+
+      const second = await runItemSendInMainWorld(TAB_ID, request);
+      await vi.runAllTimersAsync();
+
+      expect((await first).sent).toBe(2);
+      expect(click).toHaveBeenCalledTimes(2);
+      expect(second).toMatchObject({ requested: 1, sent: 0, stoppedReason: expect.any(String) });
+      expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("同じアイテムのリンクから送信先も一致するものだけを開く", async () => {
     document.body.innerHTML = `
       <a href="javascript:giftItem('other', 'item1', true);"></a>
@@ -339,6 +378,7 @@ describe("runItemSendInMainWorld", () => {
     expect(result).toMatchObject({ requested: 2, sent: 1 });
     expect(result.stoppedReason).toBeTruthy();
     expect(result.stoppedReason).not.toContain("page error");
+    expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
   });
 
   it("クリック中の例外では押された可能性を伝え、再試行も次の送信もしない", async () => {
