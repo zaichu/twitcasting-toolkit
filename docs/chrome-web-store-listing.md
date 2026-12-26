@@ -35,10 +35,6 @@ Japanese
 
 Chrome Web Store の「プライバシーへの取り組み」には以下を入力します。
 
-### activeTab
-
-ユーザーが拡張機能の popup から明示的に実行した操作を、現在開いている TwitCasting タブにだけ送るために使用します。バックグラウンドで任意のタブを読み取ったり操作したりする用途には使用しません。
-
 ### scripting
 
 TwitCasting ページ上で、チェックボックス操作やアイテム送信補助に必要なスクリプトを実行するために使用します。既に開いているタブに content script が入っていない場合の復旧注入と、ユーザーが選択したアイテムの送信ダイアログをページ上で開き送信を実行する処理に限定しています。
@@ -57,7 +53,7 @@ TwitCasting ページ上で、チェックボックス操作やアイテム送�
 
 ### Host permissions
 
-`https://twitcasting.tv/*` と `https://*.twitcasting.tv/*` のみを対象にします。TwitCasting ページの DOM 状態確認、アイテム一覧取得、ユーザーが選択した操作の実行に使用します。
+`https://twitcasting.tv/*` と `https://*.twitcasting.tv/*` のみを対象にします。popup では現在のタブが TwitCasting かを URL で判定し、対象のタブでチェックボックスの状態とアイテム一覧を取得して、ユーザーが選択した操作を実行します。バックグラウンドでは無料コインの回復を確認するためにポイントページを取得します。
 
 ## Privacy Notes
 
