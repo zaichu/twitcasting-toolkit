@@ -60,7 +60,7 @@ export const sendToTab = async <M extends ExtensionMessage>(
     if (!injection) {
       injection = chrome.scripting.executeScript({
         target: { tabId },
-        files: ["assets/content.js"]
+        files: ["assets/receiver.js"]
       }).finally(() => pendingInjections.delete(tabId));
       pendingInjections.set(tabId, injection);
     }

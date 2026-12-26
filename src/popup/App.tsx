@@ -105,7 +105,7 @@ export const App = () => {
       {activeTool === "checkbox" ? (
         <CheckboxPanel
           tab={tab}
-          settingsReady={settingsStatus === "ready"}
+          settingsReady={settingsStatus === "ready" && !checkbox.savingRule}
           checkboxDisabled={checkbox.checkboxDisabled}
           checkboxState={checkbox.checkboxState}
           checkboxRule={checkbox.checkboxRule}

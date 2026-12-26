@@ -353,6 +353,62 @@ describe("popup 表示の characterization", () => {
     await waitFor(() => expect(toggle.checked).toBe(false));
   });
 
+  it("自動適用の保存中はスイッチと動作選択を止め、失敗後は元の設定から変更できる", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
+    let fail!: () => void;
+    chromeMock.storage.sync.set.mockReturnValueOnce(new Promise<void>((_, reject) => {
+      fail = () => reject(new Error("quota exceeded"));
+    }));
+    render(<App />);
+    await screen.findByRole("option");
+    fireEvent.click(screen.getByRole("button", { name: /チェック/ }));
+    const rule = within(screen.getByLabelText(/サイト別自動適用/));
+    const toggle = rule.getByRole("checkbox");
+    const select = rule.getByRole("button", { name: /選択/ });
+    const unselect = rule.getByRole("button", { name: /解除/ });
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(chromeMock.storage.sync.set).toHaveBeenCalledTimes(1));
+    expect.soft(toggle).toBeDisabled();
+    expect.soft(select).toBeDisabled();
+    expect.soft(unselect).toBeDisabled();
+    fireEvent.click(unselect);
+    await act(async () => fail());
+    expect(chromeMock.storage.sync.set).toHaveBeenCalledTimes(1);
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(select).toBeEnabled();
+    expect(unselect).toBeEnabled();
+
+    fireEvent.click(unselect);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(chromeMock.storage.sync.set).toHaveBeenLastCalledWith({
+      [SETTINGS_KEY]: expect.objectContaining({
+        checkboxRules: { "twitcasting.tv": { autoApply: false, action: "uncheck" } }
+      })
+    });
+  });
+
+  it("状態取得に失敗したら候補取得後も件数は不明で、操作成功後は実測の0件を表示する", async () => {
+    setupPopup({
+      listImplementation: (_, message) => {
+        if (message.type === "get-state") throw new Error("no response");
+        if (message.type === "list") return { candidates: [CANDIDATE_A] };
+        return { total: 0, checked: 0, disabled: 0, changed: 0 };
+      }
+    });
+    render(<App />);
+    await screen.findByRole("option");
+    fireEvent.click(screen.getByRole("button", { name: /チェック/ }));
+    const counts = within(screen.getByLabelText(/チェックボックス状態/));
+    expect(counts.getAllByText(/不明/)).toHaveLength(3);
+    expect(screen.getByText(/取得.*失敗/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /全選択/ }));
+    await waitFor(() => expect(counts.getAllByText(/^0$/)).toHaveLength(3));
+    expect(screen.queryByText(/取得.*失敗/)).toBeNull();
+  });
+
   it("9b. 自動適用トグルの保存に失敗するとエラー表示し元に戻る", async () => {
     setupPopup({
       settings: { checkboxRules: {}, pointRecoveryNotificationEnabled: true },

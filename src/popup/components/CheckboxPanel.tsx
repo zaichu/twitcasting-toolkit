@@ -10,7 +10,7 @@ type CheckboxPanelProps = {
   tab: ActiveTab | undefined;
   settingsReady: boolean;
   checkboxDisabled: boolean;
-  checkboxState: CheckboxState | CheckboxActionResult | undefined;
+  checkboxState: CheckboxState | CheckboxActionResult | null | undefined;
   checkboxRule: CheckboxRule;
   onRunAction: (action: CheckboxAction) => void;
   onUpdateRule: (nextRule: CheckboxRule) => void;
@@ -30,19 +30,25 @@ export const CheckboxPanel = ({
       <div className="stats" aria-label="チェックボックス状態">
         <div>
           <span>合計</span>
-          <strong>{checkboxState?.total ?? 0}</strong>
+          <strong>{checkboxState?.total ?? "不明"}</strong>
         </div>
         <div>
           <span>選択中</span>
-          <strong>{checkboxState?.checked ?? 0}</strong>
+          <strong>{checkboxState?.checked ?? "不明"}</strong>
         </div>
         <div>
           <span>無効</span>
-          <strong>{checkboxState?.disabled ?? 0}</strong>
+          <strong>{checkboxState?.disabled ?? "不明"}</strong>
         </div>
       </div>
 
-      <p className="status">{formatCheckboxStatus(checkboxState)}</p>
+      {checkboxState === null ? (
+        <p className="status error">件数の取得に失敗しました。再読み込みしてください。</p>
+      ) : (
+        <p className="status">
+          {tab && !checkboxState ? "チェック状態を取得中…" : formatCheckboxStatus(checkboxState)}
+        </p>
+      )}
 
       <div className="actions" aria-label="一括操作">
         <button type="button" onClick={() => onRunAction("check")} disabled={checkboxDisabled}>

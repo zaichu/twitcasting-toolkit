@@ -2,22 +2,19 @@ import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// content script は classic script として読み込まれるため ESM import を含められない。
-// popup / background と同じビルドに入れると、共有モジュールが chunk として切り出され
-// content.js に import 文が混入する。これを避けるため content だけ独立した iife ビルドにする。
-// BUILD_TARGET=content のときは content 専用ビルド、それ以外は popup + background。
-const isContentBuild = process.env.BUILD_TARGET === "content";
+// classic script に共有 chunk の import が混入しないよう、通常読み込み用と受信復旧用を個別にビルドする。
+const target = process.env.BUILD_TARGET;
 
 export default defineConfig({
   plugins: [react()],
-  build: isContentBuild
+  build: target === "content" || target === "receiver"
     ? {
         emptyOutDir: false,
         rollupOptions: {
-          input: resolve(__dirname, "src/content.ts"),
+          input: resolve(__dirname, `src/${target}.ts`),
           output: {
             format: "iife",
-            entryFileNames: "assets/content.js"
+            entryFileNames: `assets/${target}.js`
           }
         }
       }

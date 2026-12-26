@@ -44,7 +44,7 @@ describe("popup hooks", () => {
     expect(result.current.tab).toEqual({ id: 7, host: "twitcasting.tv" });
   });
 
-  it("useCheckbox は読み込み失敗時に状態を空にして案内する", async () => {
+  it("useCheckbox は取得失敗を未取得と区別し、他のツールのエラーには影響しない", async () => {
     setupChrome({
       sendMessage: async () => {
         throw new Error("no receiver");
@@ -58,10 +58,10 @@ describe("popup hooks", () => {
       await result.current.loadCheckboxState(tab);
     });
 
+    expect(result.current.checkboxState).toBeNull();
+    expect(setError).not.toHaveBeenCalled();
+    act(() => result.current.clearCheckboxState());
     expect(result.current.checkboxState).toBeUndefined();
-    expect(setError).toHaveBeenCalledWith(
-      "このページでは操作できません。ページを再読み込みしてください。"
-    );
   });
 
   it("useCheckbox は実行失敗時に busy を戻して案内する", async () => {
