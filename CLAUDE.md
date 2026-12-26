@@ -17,14 +17,6 @@
 - 指示されていない改善・リファクタを混在させない
 - 情報不足時の質問は 1 つだけにする
 
-## エージェント分担
-
-- 役割(実装・設計・統合)の担当割り当ては `docs/agent-roles.md` を正本とする
-- 実装は実装エージェントに委譲する。委譲の手順・依頼テンプレートはユーザーレベルの `agent-delegation` skill を正本とする
-- 統合担当が直接実装してよいのは、ユーザーが明示した場合、または運用ルール・ドキュメント・handoff 文面の小変更に限る
-- ファイル編集前に `git status --short --branch` で作業ブランチを確認し、`main` なら短期ブランチまたは worktree を作ってから進める
-- 実装委譲する作業は原則 `/tmp/twitcasting-toolkit-<topic>` の worktree 上で行う
-
 ## Agent Assets
 
 - repo 内の agent 設定は `./.claude` に一元化する。複製や同期用の別ディレクトリは作らない(Codex は `./AGENTS.md` からここを参照する)

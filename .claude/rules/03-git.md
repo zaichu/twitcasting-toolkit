@@ -7,6 +7,7 @@
 - 長期ブランチは `main` のみ
 - `develop` は使わない
 - 作業は `main` から短期ブランチを作って行う
+- ファイル編集前に `git status --short --branch` で作業ブランチにいることを確認する
 - `main` への直接コミット・直接 push は禁止
 - 1 機能・1 タスクにつき 1 ブランチ
 - マージ後は作業ブランチをローカル/リモート両方で削除する
@@ -24,7 +25,7 @@
 
 - 大きめの実装や実装エージェントに委譲するタスクでは、専用 `git worktree` を作る
 - repo ルートの `main` はレビュー/統合用に clean に保つ
-- worktree の配置先は `/tmp/<repo>-<topic>` のような一時パスを標準とする
+- worktree はリポジトリの親ディレクトリにある `.worktrees/` に置く
 - 1 作業ブランチ = 1 worktree を守る
 
 ## コミットルール
@@ -62,12 +63,13 @@
 ```bash
 git switch main
 git pull --ff-only origin main
-git worktree add -b feature/<topic> /tmp/twitcasting-toolkit-<topic> main
-cd /tmp/twitcasting-toolkit-<topic>
-git add -p
-git commit -m "feat: <変更内容の要約>"
-git push -u origin feature/<topic>
-gh pr create --base main --head feature/<topic>
+topic=example
+worktree="../.worktrees/twitcasting-toolkit-$topic"
+git worktree add -b "feature/$topic" "$worktree" main
+git -C "$worktree" add -p
+git -C "$worktree" commit -m "feat: <変更内容の要約>"
+git -C "$worktree" push -u origin "feature/$topic"
+gh pr create --base main --head "feature/$topic"
 ```
 
 ## 禁止事項
