@@ -18,14 +18,14 @@ export async function assertNoEsmSyntax(filePath) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const contentScriptPath = join(projectRoot, "dist", "assets", "content.js");
-
-  try {
-    await assertNoEsmSyntax(contentScriptPath);
-  } catch (error) {
-    console.error(error.message);
-    process.exit(1);
+  for (const name of ["content.js", "receiver.js"]) {
+    const contentScriptPath = join(projectRoot, "dist", "assets", name);
+    try {
+      await assertNoEsmSyntax(contentScriptPath);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    console.log(`OK: ${contentScriptPath} に ESM 構文は含まれていません`);
   }
-
-  console.log(`OK: ${contentScriptPath} に ESM 構文は含まれていません`);
 }

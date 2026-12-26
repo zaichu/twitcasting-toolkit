@@ -46,7 +46,7 @@ describe("sendToTab", () => {
     expect(result).toEqual({ ok: true });
     expect(executeScriptMock).toHaveBeenCalledWith({
       target: { tabId: 123 },
-      files: ["assets/content.js"]
+      files: ["assets/receiver.js"]
     });
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
   });

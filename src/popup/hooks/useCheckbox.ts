@@ -17,7 +17,8 @@ type UseCheckboxOptions = {
 
 export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
   const [checkboxBusy, setCheckboxBusy] = useState(false);
-  const [checkboxState, setCheckboxState] = useState<CheckboxState | CheckboxActionResult>();
+  const [savingRule, setSavingRule] = useState(false);
+  const [checkboxState, setCheckboxState] = useState<CheckboxState | CheckboxActionResult | null>();
   const [checkboxRule, setCheckboxRule] = useState<CheckboxRule>({
     autoApply: false,
     action: "check"
@@ -29,10 +30,9 @@ export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
         feature: "checkbox",
         type: "get-state"
       });
-      setCheckboxState(state);
+      setCheckboxState(state ?? null);
     } catch {
-      setCheckboxState(undefined);
-      setError("このページでは操作できません。ページを再読み込みしてください。");
+      setCheckboxState(null);
     }
   };
 
@@ -67,11 +67,13 @@ export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
   };
 
   const updateCheckboxRule = async (nextRule: CheckboxRule) => {
-    if (!tab) {
+    if (!tab || savingRule) {
       return;
     }
 
     const previousRule = checkboxRule;
+    setSavingRule(true);
+    setError(undefined);
     setCheckboxRule(nextRule);
 
     try {
@@ -80,6 +82,8 @@ export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
       setCheckboxRule(previousRule);
       setError("自動適用の設定の保存に失敗しました。");
       return;
+    } finally {
+      setSavingRule(false);
     }
 
     if (nextRule.autoApply) {
@@ -98,6 +102,7 @@ export const useCheckbox = ({ tab, setError }: UseCheckboxOptions) => {
   return {
     checkboxState,
     checkboxRule,
+    savingRule,
     checkboxBusy,
     checkboxDisabled: !tab || checkboxBusy,
     loadCheckboxState,

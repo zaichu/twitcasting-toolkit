@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POINT_RECOVERY_LOGGED_IN_USER_ID_KEY } from "./extensionTypes";
+import { POINT_RECOVERY_LOGGED_IN_USER_ID_KEY, SETTINGS_KEY } from "./extensionTypes";
 
 const chromeMock = {
   runtime: {
@@ -23,24 +23,35 @@ vi.stubGlobal("chrome", chromeMock);
 let saveLoggedInUserIdIfPresent: () => Promise<void>;
 
 it("同じページに再注入しても自動適用と反転操作は1回だけ実行する", async () => {
+  document.body.innerHTML = '<input type="checkbox" checked>';
+  const checkbox = document.querySelector("input")!;
+  chromeMock.storage.sync.get.mockResolvedValue({
+    [SETTINGS_KEY]: { checkboxRules: { [location.host]: { autoApply: true, action: "uncheck" } } }
+  });
   await import("./content");
+  expect(checkbox.checked).toBe(false);
   vi.resetModules();
   await import("./content");
 
-  document.body.innerHTML = '<input type="checkbox">';
   for (const [listener] of chromeMock.runtime.onMessage.addListener.mock.calls) {
     listener({ feature: "checkbox", type: "run", action: "invert" }, {}, vi.fn());
   }
 
-  expect(document.querySelector("input")?.checked).toBe(true);
+  expect(checkbox.checked).toBe(true);
   expect(chromeMock.runtime.onMessage.addListener).toHaveBeenCalledTimes(1);
   expect(chromeMock.storage.sync.get).toHaveBeenCalledTimes(1);
 
+  const changed = vi.fn();
+  checkbox.addEventListener("change", changed);
   const newReceiver = { addListener: vi.fn() };
   chromeMock.runtime.onMessage = newReceiver;
   vi.resetModules();
   await import("./content");
   expect(newReceiver.addListener).toHaveBeenCalledTimes(1);
+  const respond = vi.fn();
+  newReceiver.addListener.mock.calls[0][0]({ feature: "checkbox", type: "get-state" }, {}, respond);
+  expect(respond).toHaveBeenCalledWith({ total: 1, checked: 1, disabled: 0 });
+  expect(changed).not.toHaveBeenCalled();
 });
 
 describe("saveLoggedInUserIdIfPresent", () => {
