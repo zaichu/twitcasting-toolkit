@@ -46,6 +46,10 @@ export const stripHtmlToText = (html: string): string => {
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
+    .replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (entity, decimal, hex) => {
+      const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+      return code <= 0x10ffff && /\s/.test(String.fromCodePoint(code)) ? " " : entity;
+    })
     .replace(/\s+/g, " ")
     .trim();
 };

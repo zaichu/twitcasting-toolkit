@@ -18,6 +18,16 @@ describe("parseAvailablePointsFromText", () => {
     expect(parseAvailablePointsFromText("所持ポイント 2,500")).toBe(2500);
   });
 
+  it("残高が欠けていても次の欄の数字を拾わない", () => {
+    expect(parseAvailablePointsFromText("利用可能ポイント — あと30分で100ptに回復")).toBeUndefined();
+    expect(parseAvailablePointsFromText("保有ポイント 最終更新 12:00")).toBeUndefined();
+  });
+
+  it("区切り記号に続く0や桁区切りのある残高を読み取る", () => {
+    expect(parseAvailablePointsFromText("利用可能ポイント： 0 pt")).toBe(0);
+    expect(parseAvailablePointsFromText("所持ポイント : 1,234 pt")).toBe(1234);
+  });
+
   it("ポイント購入見出しの数値を取得する", () => {
     expect(parseAvailablePointsFromText("32 ポイント購入")).toBe(32);
   });

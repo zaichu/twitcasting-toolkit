@@ -698,6 +698,21 @@ describe("itemSender", () => {
     await expect(listWithPoints()).resolves.toMatchObject({ candidates: [] });
   });
 
+  it("keeps embedded items with their own recipient across calls in one script", async () => {
+    setBroadcasterMeta("beta");
+    stubFetchResponse("", 503);
+    document.body.innerHTML = String.raw`
+      <script>
+        initItemBoxWebUI("alpha", null, "(", {"no_items":[]});
+        initItemBoxWebUI("beta", getOptions(), "text \")", {"items":[{"item_id":"tea","name":"お茶"}]});
+      </script>
+    `;
+
+    await expect(listItemCandidates()).resolves.toMatchObject({
+      candidates: [{ userId: "beta", itemId: "tea" }]
+    });
+  });
+
   it("prefers ajax available points over document and embedded data", async () => {
     document.body.innerHTML = `
       <div id="tw-item-window-data">

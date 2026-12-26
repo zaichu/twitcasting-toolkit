@@ -49,7 +49,7 @@ export const runItemSendInMainWorld = async (
         );
       };
 
-      const pressElement = (element: HTMLElement, matchesTarget: () => boolean): boolean => {
+      const prepareClick = (element: HTMLElement, matchesTarget: () => boolean): boolean => {
         if (!matchesTarget()) {
           return false;
         }
@@ -75,11 +75,7 @@ export const runItemSendInMainWorld = async (
         element.dispatchEvent(new MouseEvent("mousedown", mouseOptions));
         element.dispatchEvent(new PointerEventConstructor("pointerup", pointerOptions));
         element.dispatchEvent(new MouseEvent("mouseup", mouseOptions));
-        if (!element.isConnected || isDisabledElement(element) || !matchesTarget()) {
-          return false;
-        }
-        element.click();
-        return true;
+        return element.isConnected && !isDisabledElement(element) && matchesTarget();
       };
 
       const getPointSendButton = (): HTMLElement | undefined => {
@@ -183,10 +179,14 @@ export const runItemSendInMainWorld = async (
         const itemAnchor = Array.from(links).find(
           (link) => !isDisabledElement(link) && matchesItemAnchor(link)
         );
-        return !!itemAnchor && pressElement(itemAnchor, () => matchesItemAnchor(itemAnchor));
+        if (!itemAnchor || !prepareClick(itemAnchor, () => matchesItemAnchor(itemAnchor))) {
+          return false;
+        }
+        itemAnchor.click();
+        return true;
       };
 
-      const sendSingleItem = async (isLast: boolean): Promise<string | undefined> => {
+      const sendSingleItem = async (attempt: number): Promise<string | undefined> => {
         if (!openGiftWindow()) {
           return "選択した送信先とアイテムに一致する送信画面を開けませんでした";
         }
@@ -206,7 +206,7 @@ export const runItemSendInMainWorld = async (
           matchesSendForm(button) &&
           !button.closest('[data-sendable="false"]') &&
           !hasInsufficientPointsMessage();
-        if (!pressElement(button, canSend)) {
+        if (!prepareClick(button, canSend)) {
           if (hasInsufficientPointsMessage()) {
             return insufficientPointsMessage;
           }
@@ -216,8 +216,10 @@ export const runItemSendInMainWorld = async (
           return "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした";
         }
 
-        if (!isLast) {
-          await wait(sendDelayMs);
+        try {
+          button.click();
+        } catch {
+          return `${attempt}回目の操作中にエラーが発生しました。送信ボタンが押された可能性があります`;
         }
 
         return undefined;
@@ -229,15 +231,20 @@ export const runItemSendInMainWorld = async (
         let sent = 0;
         let stoppedReason: string | undefined;
 
-        for (let index = 0; index < count; index += 1) {
-          const stopped = await sendSingleItem(index === count - 1);
-
-          if (stopped !== undefined) {
-            stoppedReason = stopped;
+        while (sent < count) {
+          try {
+            if (sent > 0) {
+              await wait(sendDelayMs);
+            }
+            stoppedReason = await sendSingleItem(sent + 1);
+            if (stoppedReason !== undefined) {
+              break;
+            }
+            sent += 1;
+          } catch {
+            stoppedReason = `${sent + 1}回目の送信準備中にエラーが発生しました`;
             break;
           }
-
-          sent += 1;
         }
 
         return {

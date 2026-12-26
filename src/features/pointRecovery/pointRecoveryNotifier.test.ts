@@ -60,6 +60,24 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
     expect(parsePointRecoverySnapshotFromHtml("<p>ログイン</p>", userId, observedAt)).toBeUndefined();
   });
 
+  it("残高が不明なとき最終更新時刻から回復完了を判定しない", () => {
+    const html = "<p>利用可能ポイント —</p><p>最終更新 12:00</p>";
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
+  });
+
+  it.each(["&#160;", "&#xA0;", "&#32;", "&#x3000;"])(
+    "空白が &nbsp; から %s に変わっても回復待ちを維持する",
+    (space) => {
+      const html = "<p>利用可能ポイント 20 pt</p><p>あと5分で100&nbsp;ptに回復</p>";
+      const previous = parsePointRecoverySnapshotFromHtml(html, userId, observedAt);
+      const current = parsePointRecoverySnapshotFromHtml(html.replace("&nbsp;", space), userId, observedAt + 1);
+
+      expect(previous?.hasPendingRecovery).toBe(true);
+      expect(current?.hasPendingRecovery).toBe(true);
+      expect(didPointRecoveryComplete(previous, current!)).toBe(false);
+    }
+  );
+
   it("HTML全体からスナップショットを取得する", () => {
     const html = `<div>利用可能ポイント <b>500</b></div><div>あと1時間で600ptに回復</div>`;
 

@@ -1,7 +1,7 @@
 import type { PointRecovery } from "../../extensionTypes";
 
 export const AVAILABLE_POINTS_TEXT_PATTERN =
-  /(?:利用可能ポイント|保有ポイント|所持ポイント)[^\d]{0,10}([\d,]+)/;
+  /(?:利用可能ポイント|保有ポイント|所持ポイント)\s*[:：]?\s*(\d[\d,]*)/;
 
 export const POINT_PURCHASE_HEADING_PATTERN = /([\d,]+)\s*ポイント購入/;
 
