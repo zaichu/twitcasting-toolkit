@@ -28,7 +28,10 @@ it("同じページに再注入しても自動適用と反転操作は1回だけ
   chromeMock.storage.sync.get.mockResolvedValue({
     [SETTINGS_KEY]: { checkboxRules: { [location.host]: { autoApply: true, action: "uncheck" } } }
   });
+  await import("./receiver");
+  expect(document.documentElement.dataset.twitCastingToolkitSendGuard).toBeUndefined();
   await import("./content");
+  expect(document.documentElement.dataset.twitCastingToolkitSendGuard).toBe("true");
   expect(checkbox.checked).toBe(false);
   vi.resetModules();
   await import("./content");

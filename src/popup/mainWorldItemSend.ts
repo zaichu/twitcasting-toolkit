@@ -27,6 +27,7 @@ export const runItemSendInMainWorld = async (
 
       type GiftItemWindow = Window & {
         giftItem?: (userId: string, itemId?: string, usePoint?: boolean) => unknown;
+        twitCastingToolkitSending?: boolean;
       };
 
       const wait = (ms: number): Promise<void> => {
@@ -254,7 +255,24 @@ export const runItemSendInMainWorld = async (
         };
       };
 
-      return sendAllItems();
+      const page = window as GiftItemWindow;
+      if (page.twitCastingToolkitSending) {
+        return { requested: sendRequest.count, sent: 0, stoppedReason: "前の送信が続いています" };
+      }
+      if (document.documentElement.dataset.twitCastingToolkitSendGuard !== "true") {
+        return {
+          requested: sendRequest.count,
+          sent: 0,
+          stoppedReason: "前の送信が終わってからページを再読み込みしてください"
+        };
+      }
+
+      page.twitCastingToolkitSending = true;
+      try {
+        return await sendAllItems();
+      } finally {
+        delete page.twitCastingToolkitSending;
+      }
     }
   });
 
