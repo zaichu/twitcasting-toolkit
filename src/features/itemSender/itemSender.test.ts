@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeText } from "../point/pointText";
+import { parsePointRecoverySnapshotFromHtml } from "../pointRecovery/pointRecoveryNotifier";
 import {
+  getAccountPointStatus,
   getElementLabel,
   getPointStatus,
   listItemCandidates,
@@ -426,6 +428,17 @@ describe("itemSender", () => {
           point: 50
         }
       ]
+    });
+  });
+
+  it.each(["script", "style"])("ポイントページの%s内の回復待ちは取得時も通知時も無視する", async (tag) => {
+    const html = `<p>利用可能ポイント 100 pt</p><${tag}>あと30分で100ptに回復</${tag}>`;
+    stubFetchResponse(html);
+
+    await expect(getAccountPointStatus("viewer1")).resolves.toEqual({ availablePoints: 100 });
+    expect(parsePointRecoverySnapshotFromHtml(html, "viewer1", 1000)).toMatchObject({
+      availablePoints: 100,
+      hasPendingRecovery: false
     });
   });
 
