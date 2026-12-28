@@ -12,6 +12,9 @@ export const REMAINING_TIME_PATTERN =
 
 export const PAID_POINTS_TEXT_PATTERN = /有料ポイント\s*([\d,]+)\s*含む/;
 
+export const stripScriptsAndStyles = (html: string): string =>
+  html.replace(/<(script|style)(?=[\s/>])[\s\S]*?<\/\1\s*>/gi, " ");
+
 export const normalizeText = (text: string): string => {
   return text.replace(/\s+/g, " ").trim();
 };
@@ -94,7 +97,7 @@ export const parsePaidPointsFromText = (text: string): number | undefined => {
 
 // service worker には DOMParser が無いため、ポイントページの所有欄を文字列から読む。
 export const parseOwnedPointsFromHtml = (html: string): number | undefined => {
-  const list = html.match(/tw-point-having-props-display\b[\s\S]*?<\/ul>/)?.[0] ?? "";
+  const list = stripScriptsAndStyles(html).match(/tw-point-having-props-display\b[\s\S]*?<\/ul>/)?.[0] ?? "";
   const row = list
     .split(/<li\b/i)
     .find((item) => /__name\b[\s\S]*ポイント[\s\S]*__amount\b/.test(item));

@@ -56,6 +56,16 @@ describe("buildPointRecoverySnapshot", () => {
 });
 
 describe("parsePointRecoverySnapshotFromHtml", () => {
+  it("script内の所有ポイント欄だけでは回復と判定しない", () => {
+    const html = `<script type="text/template">
+      <ul class="tw-point-having-props-display"><li>
+        <span class="tw-point-having-props-display__name">ポイント</span>
+        <span class="tw-point-having-props-display__amount">100</span>
+      </li></ul>
+    </script>`;
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
+  });
+
   it("ポイントも残り時間もないページでは観測結果を作らない", () => {
     expect(parsePointRecoverySnapshotFromHtml("<p>ログイン</p>", userId, observedAt)).toBeUndefined();
   });

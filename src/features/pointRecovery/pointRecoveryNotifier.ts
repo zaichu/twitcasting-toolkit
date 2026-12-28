@@ -37,13 +37,12 @@ import {
   extractPointRecoveryRemainingText,
   parseAvailablePointsFromText,
   parseOwnedPointsFromHtml,
-  parseRemainingMillisecondsFromText
+  parseRemainingMillisecondsFromText,
+  stripScriptsAndStyles
 } from "../point/pointText";
 
 export const stripHtmlToText = (html: string): string => {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+  return stripScriptsAndStyles(html)
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (entity, decimal, hex) => {

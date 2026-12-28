@@ -1,4 +1,5 @@
 import type { ItemCandidate, PointStatus } from "../../extensionTypes";
+import { stripScriptsAndStyles } from "../point/pointText";
 import {
   getAllItemCandidates,
   getDomItemCandidates,
@@ -56,7 +57,7 @@ export const getAccountPointStatus = async (
     { credentials: "include" },
     undefined,
     (html) => {
-      const parsedDocument = new DOMParser().parseFromString(html, "text/html");
+      const parsedDocument = new DOMParser().parseFromString(stripScriptsAndStyles(html), "text/html");
       return getPointStatusFromDocument(parsedDocument);
     }
   );
