@@ -11,7 +11,8 @@ import {
 import {
   POINT_RECOVERY_LOGGED_IN_USER_ID_KEY,
   POINT_RECOVERY_SNAPSHOT_KEY,
-  PointRecoverySnapshot
+  PointRecoverySnapshot,
+  SETTINGS_KEY
 } from "./extensionTypes";
 
 const chromeMock = {
@@ -23,6 +24,7 @@ const chromeMock = {
   },
   alarms: {
     onAlarm: { addListener: vi.fn() },
+    clear: vi.fn().mockResolvedValue(true),
     create: vi.fn().mockResolvedValue(undefined),
     get: vi.fn().mockResolvedValue(undefined)
   },
@@ -98,6 +100,7 @@ describe("background: 無料コイン回復バッジ", () => {
     chromeMock.action.setTitle.mockReset().mockResolvedValue(undefined);
     chromeMock.notifications.create.mockReset().mockResolvedValue(undefined);
     chromeMock.alarms.create.mockReset().mockResolvedValue(undefined);
+    chromeMock.alarms.clear.mockClear();
     chromeMock.alarms.get.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal(
       "fetch",
@@ -121,6 +124,16 @@ describe("background: 無料コイン回復バッジ", () => {
     });
   });
 
+  it("通知が無効でもpopupで回復を確認したら単発予約だけを解除する", async () => {
+    chromeMock.storage.sync.get.mockResolvedValue({
+      [SETTINGS_KEY]: { pointRecoveryNotificationEnabled: false }
+    });
+    await dispatchRecoveryObserved();
+
+    expect(chromeMock.alarms.clear).toHaveBeenCalledExactlyOnceWith(POINT_RECOVERY_RECHECK_ALARM_NAME);
+    expect(chromeMock.notifications.create).not.toHaveBeenCalled();
+  });
+
   it("別の利用者の回復待ちを引き継がず今回の状態から記録する", async () => {
     chromeMock.storage.local.get.mockResolvedValue({
       [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: "viewer1",
@@ -128,6 +141,7 @@ describe("background: 無料コイン回復バッジ", () => {
     });
     await dispatchRecoveryObserved();
 
+    expect(chromeMock.alarms.clear).not.toHaveBeenCalled();
     expect(chromeMock.notifications.create).not.toHaveBeenCalled();
     expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
       [POINT_RECOVERY_SNAPSHOT_KEY]: currentSnapshot
@@ -281,13 +295,10 @@ describe("background: 無料コイン回復バッジ", () => {
         throw new Error("network down");
       })
     );
-    chromeMock.storage.local.get.mockResolvedValue({
-      [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: "viewer1"
-    });
-
     onAlarmHandler({ name: POINT_RECOVERY_WATCH_ALARM_NAME });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
+    expect(chromeMock.alarms.clear).not.toHaveBeenCalled();
     expect(chromeMock.notifications.create).not.toHaveBeenCalled();
     expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
   });
@@ -340,6 +351,7 @@ describe("background: 無料コイン回復バッジ", () => {
 
     onStartupHandler();
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(chromeMock.alarms.clear).not.toHaveBeenCalled();
     expect(chromeMock.notifications.create).not.toHaveBeenCalled();
     expect(chromeMock.storage.local.set).not.toHaveBeenCalled();
   });
@@ -455,6 +467,7 @@ describe("background: 無料コイン回復バッジ", () => {
 
     await vi.waitFor(() => expect(chromeMock.notifications.create).toHaveBeenCalled());
     await vi.waitFor(() => expect(chromeMock.storage.local.set).toHaveBeenCalled());
+    expect(chromeMock.alarms.clear).toHaveBeenCalledExactlyOnceWith(POINT_RECOVERY_RECHECK_ALARM_NAME);
   });
 
   it("回復待ちの取得では再チェックを予約する", async () => {

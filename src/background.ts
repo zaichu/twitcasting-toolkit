@@ -104,7 +104,11 @@ const runEvaluation = async (
   if (shouldNotify) {
     await notifyPointRecoveryCompleted(currentSnapshot);
   }
-  await scheduleRecheck(currentSnapshot);
+  if (didPointRecoveryComplete(previousSnapshot, currentSnapshot)) {
+    await chrome.alarms.clear(POINT_RECOVERY_RECHECK_ALARM_NAME);
+  } else {
+    await scheduleRecheck(currentSnapshot);
+  }
 };
 
 // アラーム経路と popup 観測経路はどちらも投げ放しのため同時に走りうる。
