@@ -17,6 +17,7 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
   const {
     itemSenderBusy: busy,
     itemCandidates,
+    candidateError,
     selectedItemIndex,
     totalPoints,
     setSelectedItemIndex: onSelectItem,
@@ -51,7 +52,7 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
               <p className="empty-list">候補を読み込み中...</p>
             ) : (
               <div className="empty-list">
-                <span>候補がありません</span>
+                <span role="status">{candidateError ?? "候補がありません"}</span>
                 <button
                   type="button"
                   className="retry-button"
@@ -156,7 +157,7 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
           {itemResult.stoppedReason ? `。${itemResult.stoppedReason}` : ""}
         </p>
       )}
-      <p className="status">{itemCandidates.length} 件の候補を検出</p>
+      {!candidateError && <p className="status">{itemCandidates.length} 件の候補を検出</p>}
     </section>
   );
 };

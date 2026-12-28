@@ -16,12 +16,13 @@ const FETCH_TIMEOUT_MS = 5000;
 type AjaxItemListResult = {
   candidates: ItemCandidate[];
   pointStatus?: PointStatus;
+  fetchError?: string;
 };
 
 const fetchHtmlWithTimeout = async <T>(
   url: string,
   init: RequestInit,
-  fallback: T,
+  onFailure: (timedOut: boolean) => T,
   onOk: (html: string) => T
 ): Promise<T> => {
   const controller = new AbortController();
@@ -33,13 +34,13 @@ const fetchHtmlWithTimeout = async <T>(
     const response = await fetch(url, { ...init, signal: controller.signal });
 
     if (!response.ok) {
-      return fallback;
+      return onFailure(false);
     }
 
     const html = await response.text();
     return onOk(html);
   } catch {
-    return fallback;
+    return onFailure(controller.signal.aborted);
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -55,7 +56,7 @@ export const getAccountPointStatus = async (
   return fetchHtmlWithTimeout(
     `/${encodeURIComponent(userId)}/points`,
     { credentials: "include" },
-    undefined,
+    () => undefined,
     (html) => {
       const parsedDocument = new DOMParser().parseFromString(stripScriptsAndStyles(html), "text/html");
       return getPointStatusFromDocument(parsedDocument);
@@ -76,7 +77,10 @@ const getAjaxItemListCandidates = async (userId: string): Promise<AjaxItemListRe
         "X-Requested-With": "XMLHttpRequest"
       }
     },
-    { candidates: [] },
+    (timedOut) => ({
+      candidates: [],
+      fetchError: timedOut ? "候補の取得が時間切れになりました" : "候補の取得に失敗しました"
+    }),
     (html) => {
       const parsedDocument = new DOMParser().parseFromString(html, "text/html");
       const parsedPointStatus = getPointStatusFromDocument(parsedDocument);
@@ -99,6 +103,7 @@ const getAjaxItemListCandidates = async (userId: string): Promise<AjaxItemListRe
 export const listItemCandidates = async (): Promise<{
   candidates: ItemCandidate[];
   ajaxPointStatus?: PointStatus;
+  fetchError?: string;
   error?: string;
 }> => {
   const userId = getTargetUserId();
@@ -110,8 +115,10 @@ export const listItemCandidates = async (): Promise<{
     return { candidates: [], error: "配信者が変わったため、一覧を再取得してください" };
   }
 
+  const result = getAllItemCandidates(userId, ajaxResult.candidates);
   return {
-    ...getAllItemCandidates(userId, ajaxResult.candidates),
+    ...result,
+    fetchError: result.candidates.length ? undefined : ajaxResult.fetchError,
     ajaxPointStatus: ajaxResult.pointStatus
   };
 };

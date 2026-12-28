@@ -209,6 +209,15 @@ describe("content router", () => {
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining(listResult)));
   });
 
+  it("一覧の時間切れと取得できたポイントを一緒に返す", async () => {
+    vi.mocked(listItemCandidates).mockResolvedValueOnce({ candidates: [], fetchError: "時間切れ" });
+    const sendResponse = vi.fn();
+    handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ candidates: [], fetchError: "時間切れ", pointStatus: aggregatedPointStatus })
+    ));
+  });
+
   it("残高の取得中に配信者が変わったら古い候補を popup に返さない", async () => {
     setBroadcasterMeta("caster");
     vi.mocked(listItemCandidates).mockResolvedValueOnce({

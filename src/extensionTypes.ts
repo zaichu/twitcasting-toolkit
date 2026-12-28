@@ -45,6 +45,7 @@ export type PointStatus = {
 export type ItemCandidateListResult =
   | {
       candidates: ItemCandidate[];
+      fetchError?: string;
       pointStatus?: PointStatus;
       viewerId?: string;
       observedAt?: number;

@@ -112,9 +112,7 @@ describe("popup hooks", () => {
 
     expect(result.current.itemCandidates).toEqual([]);
     expect(result.current.selectedItemIndex).toBeUndefined();
-    expect(setError).toHaveBeenCalledWith(
-      expect.stringContaining("アイテム候補の取得に失敗しました")
-    );
+    expect(result.current.candidateError).toMatch(/取得に失敗/);
   });
 
   it("再描画前に送信処理を続けて呼んでも一度だけ実行する", async () => {

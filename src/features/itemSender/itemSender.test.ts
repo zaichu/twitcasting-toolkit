@@ -33,6 +33,37 @@ describe("itemSender", () => {
       <span class="tw-item-list-item-name">コイン</span>
     </a>`;
 
+  it("正常な0件と一覧取得の失敗を区別する", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("");
+    const empty = await listItemCandidates();
+    expect(empty.candidates).toEqual([]);
+    expect(empty.fetchError).toBeUndefined();
+
+    stubFetchResponse("", 503);
+    expect((await listItemCandidates()).fetchError).toMatch(/失敗/);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    expect((await listItemCandidates()).fetchError).toMatch(/失敗/);
+  });
+
+  it("一覧が5秒で時間切れになり、ページ内にも候補がなければ理由を返す", async () => {
+    setBroadcasterMeta();
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        setTimeout(() => resolve(new Response("")), 6000);
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      })
+    );
+    try {
+      const pending = listItemCandidates();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await pending).fetchError).toMatch(/時間切れ/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["一覧", "ページ", "埋め込み"])("%sの同名候補から表示中の配信者だけを選ぶ", async (source) => {
     setBroadcasterMeta("caster");
     const links = coinLink("other") + coinLink("caster");
@@ -45,7 +76,9 @@ describe("itemSender", () => {
         embeddedItemBoxScript({ items: [COIN_ITEM] }, "caster");
     }
 
-    expect((await listItemCandidates()).candidates).toMatchObject([
+    const result = await listItemCandidates();
+    expect(result.fetchError).toBeUndefined();
+    expect(result.candidates).toMatchObject([
       { index: 0, userId: "caster", itemId: "coin" }
     ]);
   });
