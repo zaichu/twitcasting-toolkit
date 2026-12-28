@@ -30,10 +30,16 @@ const applySnapshot = (current: ViewerPoints | undefined, snapshot?: PointRecove
   ) {
     return current;
   }
+  let availablePoints = snapshot.availablePoints ?? current.availablePoints;
+  if (snapshot.availablePoints === undefined && snapshot.ownedPoints !== undefined) {
+    availablePoints = current.ownedPoints !== undefined && current.availablePoints !== undefined
+      ? Math.max(0, current.availablePoints + (snapshot.ownedPoints - current.ownedPoints))
+      : undefined;
+  }
   return {
     ...current,
     observedAt: snapshot.observedAt,
-    availablePoints: snapshot.availablePoints ?? current.availablePoints,
+    availablePoints,
     ownedPoints: snapshot.availablePoints === undefined && snapshot.ownedPoints === undefined
       ? current.ownedPoints : snapshot.ownedPoints,
     pointRecovery: snapshot.hasPendingRecovery && snapshot.remainingText && current.pointRecovery
