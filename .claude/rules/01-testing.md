@@ -16,4 +16,4 @@
 - popup HTML と content script の参照パスが manifest と一致すること
 - TwitCasting 以外のページでは popup が対象外として扱えること
 - checkbox 操作後にページ側イベントが発火されること
-- item sender は候補 0 件、候補あり、実行キャンセル、回数上限を確認すること
+- item sender は候補 0 件、候補あり、実行ボタンの回数と合計ポイント、回数上限、送信先の照合と停止理由を確認すること

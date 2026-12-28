@@ -87,7 +87,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
         return;
       }
       clearItemState();
-      const message = `アイテム候補の取得に失敗しました: ${String(error)}`;
+      const message = `アイテム候補の取得に失敗しました。${error instanceof Error ? error.message : String(error)}`;
       setError(options?.resetResult === false ? (previous) => previous ?? message : message);
     } finally {
       if (loadId === latestLoad.current) {
@@ -157,6 +157,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     itemSenderBusy,
     itemCandidates,
     selectedItemIndex: selectedItem?.index,
+    totalPoints: selectedItem?.point === undefined ? undefined : selectedItem.point * itemCount,
     setSelectedItemIndex,
     pointSummaryItems,
     displayPointRecovery,

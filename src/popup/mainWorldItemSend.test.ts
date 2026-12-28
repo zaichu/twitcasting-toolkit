@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runItemSendInMainWorld } from "./mainWorldItemSend";
 import type { ItemSendRequest } from "../extensionTypes";
+import { setBroadcasterMeta } from "../features/itemSender/itemSenderTestHelpers";
 
 const TAB_ID = 123;
 
@@ -17,7 +18,7 @@ const setupScripting = (implementation?: (options: {
 };
 
 const stubGiftItem = () => {
-  (window as unknown as { giftItem?: unknown }).giftItem = vi.fn();
+  vi.stubGlobal("giftItem", vi.fn(() => document.querySelector("#gift_form")?.removeAttribute("hidden")));
 };
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
@@ -45,7 +46,7 @@ const showNotice = (text = "必要なポイントが不足しています。") =
 const giftAction = (broadcaster_id = "caster", item_id = "item1", type = "send_gift") =>
   JSON.stringify({ action: { type, broadcaster_id, item_id } });
 
-const placeSendButton = (action = giftAction()) => {
+const placeSendButton = (action = giftAction(), closeOnClick = true) => {
   document.body.insertAdjacentHTML("beforeend", `
     <form id="gift_form">
       <input type="hidden" name="action">
@@ -56,17 +57,22 @@ const placeSendButton = (action = giftAction()) => {
   const button = document.querySelector<HTMLButtonElement>("#messagelink")!;
   const click = vi.fn();
   button.addEventListener("click", click);
+  if (closeOnClick) {
+    button.addEventListener("click", () => { button.form!.hidden = true; });
+  }
 
   vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
   return { button, input, click };
 };
 
 beforeEach(() => {
+  setBroadcasterMeta("caster");
   document.body.innerHTML = "";
   document.documentElement.dataset.twitCastingToolkitSendGuard = "true";
 });
 
 afterEach(() => {
+  document.head.innerHTML = "";
   document.body.innerHTML = "";
   delete document.documentElement.dataset.twitCastingToolkitSendGuard;
   delete (window as unknown as { giftItem?: unknown }).giftItem;
@@ -74,6 +80,84 @@ afterEach(() => {
 });
 
 describe("runItemSendInMainWorld", () => {
+  it.each(["不明", "送信画面にしか記載されていない", "切り替え済み", "押下中に変更", "ヘッダーと異なる"])("配信者が%sなら押さない", async (state) => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    if (state === "不明") document.head.innerHTML = "";
+    if (state === "切り替え済み") setBroadcasterMeta("other");
+    if (state === "押下中に変更") button.addEventListener("mouseup", () => setBroadcasterMeta("other"));
+    if (state === "ヘッダーと異なる") {
+      document.body.insertAdjacentHTML("beforeend", '<div class="tw-user-header" data-user-id="other"></div>');
+    }
+    if (state === "送信画面にしか記載されていない") {
+      document.head.innerHTML = "";
+      document.body.insertAdjacentHTML("beforeend", '<div id="tw-item-window" data-target-user-id="caster"></div>');
+    }
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend(1);
+    expect(click).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    expect(result.stoppedReason).toMatch(/配信者/);
+  });
+
+  it("次の送信を待つ間に配信者が変わったら古いフォームを開き直さない", async () => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    button.addEventListener("click", () => setTimeout(() => setBroadcasterMeta("other"), 150));
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend();
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.stoppedReason).toMatch(/配信者/);
+  });
+
+  it("送信フォームが再描画されただけなら次を送らない", async () => {
+    stubGiftItem();
+    const { button } = placeSendButton(giftAction(), false);
+    const secondClick = vi.fn();
+    button.addEventListener("click", () => {
+      button.form!.remove();
+      placeSendButton().button.addEventListener("click", secondClick);
+    });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend();
+    expect(secondClick).not.toHaveBeenCalled();
+    expect(result.stoppedReason).toMatch(/確認/);
+  });
+
+  it.each([
+    [2, 550, "必要なポイントが不足しています。", /不足/],
+    [3, 100, "配信は終了しました。", /終了/],
+    [1, 550, "必要なポイントが不足しています。", /不足/]
+  ] as const)("%i回指定で最初のクリックから%i ms後に%sと出たら止まる", async (count, delay, notice, reason) => {
+    stubGiftItem();
+    const { button, click } = placeSendButton(giftAction(), false);
+    button.addEventListener("click", () => setTimeout(() => showNotice(notice), delay));
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend(count);
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+    expect(result.stoppedReason).toMatch(reason);
+  });
+
+  it("応答がない場合は待ち時間を制限して再送しない", async () => {
+    stubGiftItem();
+    const { click } = placeSendButton(giftAction(), false);
+    setupScripting((options) => options.func(options.args[0]));
+    vi.useFakeTimers();
+    try {
+      const pending = runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(click).toHaveBeenCalledOnce();
+      expect((await pending).stoppedReason).toMatch(/確認/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("旧版で開かれたページでは送信画面を開かずに再読み込みを案内する", async () => {
     delete document.documentElement.dataset.twitCastingToolkitSendGuard;
     const open = vi.fn();
@@ -413,10 +497,11 @@ describe("runItemSendInMainWorld", () => {
 
   it("次の送信までの待機で例外が起きても直前の押下を数える", async () => {
     stubGiftItem();
-    const { click } = placeSendButton();
+    const { button, click } = placeSendButton();
     setupScripting((options) => options.func(options.args[0]));
-    const timer = vi.spyOn(window, "setTimeout").mockImplementationOnce(() => {
-      throw new Error("timer error");
+    const timer = vi.spyOn(window, "setTimeout");
+    button.addEventListener("click", () => {
+      timer.mockImplementationOnce(() => { throw new Error("timer error"); });
     });
     try {
       const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });

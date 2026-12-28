@@ -12,7 +12,6 @@
 }
 
 body {
-  min-width: 390px;
   margin: 0;
   background:
     linear-gradient(135deg, rgba(17, 124, 115, 0.08), transparent 38%),
@@ -30,6 +29,12 @@ select {
   gap: 13px;
   width: 390px;
   padding: 16px;
+}
+
+@media (320px <= width < 390px) {
+  .popup-shell:has(.item-picker) {
+    width: 100%;
+  }
 }
 
 .header {
@@ -183,6 +188,7 @@ input:disabled {
 
 .actions.one {
   grid-template-columns: 1fr;
+  overflow-wrap: anywhere;
 }
 
 .actions button {
@@ -280,15 +286,17 @@ input:disabled {
 }
 
 .point-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .point-summary div {
   display: grid;
+  flex: 1;
   gap: 2px;
-  min-width: 0;
+  min-width: min-content;
+  max-width: 100%;
   padding: 8px;
   border: 1px solid #d7e0dc;
   border-radius: 7px;
@@ -304,11 +312,9 @@ input:disabled {
 }
 
 .point-summary strong {
-  overflow: hidden;
+  overflow-wrap: break-word;
   font-size: 14px;
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .point-recovery {
@@ -346,13 +352,14 @@ input:disabled {
 
 .item-picker {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 6px;
   max-height: 312px;
   overflow: auto;
   scrollbar-color: #8a9698 transparent;
 }
 
-.item-picker button {
+.item-picker [role="option"] {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
@@ -404,12 +411,10 @@ input:disabled {
 
 .item-label {
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .empty-list {

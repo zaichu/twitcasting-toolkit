@@ -47,7 +47,7 @@ describe("itemSender split wiring", () => {
     });
     expect(getLoggedInUserId()).toBe("viewer123");
     expect(getLoggedInUserIdFromSender()).toBe("viewer123");
-    expect(getAllItemCandidates()).toMatchObject([
+    expect(getAllItemCandidates("c:studying777", []).candidates).toMatchObject([
       { label: "コンティニューコイン 50", userId: "c:studying777", itemId: "coin" }
     ]);
   });
