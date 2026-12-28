@@ -21,6 +21,18 @@ const stubGiftItem = () => {
 };
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
+
+const runRepeatedSend = async (count = 2) => {
+  vi.useFakeTimers();
+  try {
+    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count });
+    await vi.runAllTimersAsync();
+    return await pending;
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 const showNotice = (text = "必要なポイントが不足しています。") => {
   const notice = document.createElement("div");
   notice.className = "tw-snackbar";
@@ -88,10 +100,12 @@ describe("runItemSendInMainWorld", () => {
       expect(click).toHaveBeenCalledOnce();
 
       const second = await runItemSendInMainWorld(TAB_ID, request);
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(299);
+      expect(click).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(click).toHaveBeenCalledTimes(2);
 
       expect((await first).sent).toBe(2);
-      expect(click).toHaveBeenCalledTimes(2);
       expect(second).toMatchObject({ requested: 1, sent: 0, stoppedReason: expect.any(String) });
       expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
     } finally {
@@ -192,7 +206,7 @@ describe("runItemSendInMainWorld", () => {
     });
     setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+    const result = await runRepeatedSend();
 
     expect(click).toHaveBeenCalledOnce();
     expect(result.sent).toBe(1);
@@ -229,15 +243,14 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     placeSendButton();
     const executeScript = setupScripting((options) => options.func(options.args[0]));
-    const request: ItemSendRequest = { userId: "caster", itemId: "item1", count: 2 };
 
-    const result = await runItemSendInMainWorld(TAB_ID, request);
+    const result = await runRepeatedSend();
 
     expect(executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
         target: { tabId: TAB_ID },
         world: "MAIN",
-        args: [request]
+        args: [{ ...request, count: 2 }]
       })
     );
     expect(result).toEqual({ requested: 2, sent: 2, stoppedReason: undefined });
@@ -295,7 +308,7 @@ describe("runItemSendInMainWorld", () => {
     button.addEventListener("click", () => showNotice());
     setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+    const result = await runRepeatedSend();
 
     expect(click).toHaveBeenCalledOnce();
     expect(result.sent).toBe(1);
@@ -372,7 +385,7 @@ describe("runItemSendInMainWorld", () => {
     const { click } = placeSendButton();
     setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
+    const result = await runRepeatedSend();
 
     expect(click).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ requested: 2, sent: 1 });
@@ -391,7 +404,7 @@ describe("runItemSendInMainWorld", () => {
     });
     setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, { ...request, count: 3 });
+    const result = await runRepeatedSend(3);
 
     expect(click).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ requested: 3, sent: 1 });
@@ -423,11 +436,7 @@ describe("runItemSendInMainWorld", () => {
     placeSendButton();
     setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, {
-      userId: "caster",
-      itemId: "item1",
-      count: 2
-    });
+    const result = await runRepeatedSend();
 
     expect(result).toMatchObject({ requested: 2, sent: 1 });
     expect(result.stoppedReason).toBeTruthy();
