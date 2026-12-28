@@ -5,10 +5,15 @@ export const AVAILABLE_POINTS_TEXT_PATTERN =
 
 export const POINT_PURCHASE_HEADING_PATTERN = /([\d,]+)\s*ポイント購入/;
 
-export const POINT_RECOVERY_TEXT_PATTERN = /(あと.+?で)\s*([\d,]+)\s*pt\s*(?:に)?\s*回復/;
-
 export const REMAINING_TIME_PATTERN =
-  /あと\s*(?:(\d+)\s*日)?\s*(?:(\d+)\s*時間)?\s*(?:(\d+)\s*分)?\s*(?:(\d+)\s*秒)?\s*で/;
+  /あと\s*(?=\d)(?:(\d+)\s*日)?\s*(?:(\d+)\s*時間)?\s*(?:(\d+)\s*分)?\s*(?:(\d+)\s*秒)?\s*で/;
+
+const REMAINING_TIME_SUFFIX = new RegExp(REMAINING_TIME_PATTERN.source + "$");
+const POINT_RECOVERY_TEXT_PATTERN = new RegExp(
+  "(" + REMAINING_TIME_PATTERN.source + ")" + /\s*(?<points>\d[\d,]*)\s*pt\s*に?\s*回復/.source
+);
+const RECOVERY_HINT_PATTERN =
+  /あと[^。！？!?、.\r\n]{1,32}(?:で|後|(?:pt|ポイント)(?:[^\S\r\n]*に)?)[^\S\r\n]*回復/i;
 
 export const PAID_POINTS_TEXT_PATTERN = /有料ポイント\s*([\d,]+)\s*含む/;
 
@@ -38,17 +43,17 @@ export const parseAvailablePointsFromText = (text: string): number | undefined =
   return toNumber(match[1]);
 };
 
-export const parsePointRecoveryFromText = (text: string): PointRecovery | undefined => {
+export const parsePointRecoveryFromText = (text: string): PointRecovery | null | undefined => {
   const match = normalizeText(text).match(POINT_RECOVERY_TEXT_PATTERN);
 
-  if (!match) {
-    return undefined;
+  if (!match?.groups) {
+    return RECOVERY_HINT_PATTERN.test(text) ? null : undefined;
   }
 
-  const recoveredPoints = toNumber(match[2]);
+  const recoveredPoints = toNumber(match.groups.points);
 
-  if (recoveredPoints === undefined) {
-    return undefined;
+  if (recoveredPoints === undefined || !parseRemainingTime(match[1])) {
+    return null;
   }
 
   return {
@@ -61,29 +66,26 @@ export const extractPointRecoveryRemainingText = (text: string): string | undefi
   return parsePointRecoveryFromText(text)?.remainingText;
 };
 
-export const parseRemainingMillisecondsFromText = (
-  remainingText: string
-): number | undefined => {
-  const match = normalizeText(remainingText).match(REMAINING_TIME_PATTERN);
+export const parseRemainingTime = (text: string) => {
+  const match = normalizeText(text).match(REMAINING_TIME_SUFFIX);
 
   if (!match) {
     return undefined;
   }
 
-  const [, days, hours, minutes, seconds] = match;
-
-  if (days === undefined && hours === undefined && minutes === undefined && seconds === undefined) {
-    return undefined;
-  }
-
+  const [remainingText, days, hours, minutes, seconds] = match;
   const totalSeconds =
     Number(days ?? 0) * 24 * 60 * 60 +
     Number(hours ?? 0) * 60 * 60 +
     Number(minutes ?? 0) * 60 +
     Number(seconds ?? 0);
 
-  return totalSeconds > 0 ? totalSeconds * 1000 : undefined;
+  const milliseconds = totalSeconds * 1000;
+  return milliseconds > 0 && Number.isSafeInteger(milliseconds) ? { remainingText, milliseconds } : undefined;
 };
+
+export const parseRemainingMillisecondsFromText = (text: string): number | undefined =>
+  parseRemainingTime(text)?.milliseconds;
 
 export const parsePaidPointsFromText = (text: string): number | undefined => {
   const match = normalizeText(text).match(PAID_POINTS_TEXT_PATTERN);

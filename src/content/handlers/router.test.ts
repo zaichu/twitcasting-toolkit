@@ -129,7 +129,9 @@ describe("content router", () => {
     const message: ExtensionMessage = { feature: "item-sender", type: "list" };
 
     expect(handleMessage(message, sender, sendResponse)).toBe(true);
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({
+      ...listResult, viewerId: "viewer1", observedAt: expect.any(Number)
+    }));
     expect(listItemCandidates).toHaveBeenCalledTimes(1);
     expect(getPointStatus).toHaveBeenCalledTimes(1);
     expect(getPointStatus).toHaveBeenCalledWith(ajaxPointStatus, expect.any(Promise));
@@ -150,10 +152,18 @@ describe("content router", () => {
       const sendResponse = vi.fn();
       handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
 
-      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ candidates: [], pointStatus }));
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ candidates: [], pointStatus })));
       expect(chromeMock.runtime.sendMessage).not.toHaveBeenCalled();
     }
   );
+
+  it("回復表示を読み取れない場合は残高を表示しても背景に完了を伝えない", async () => {
+    vi.mocked(getAccountPointStatus).mockResolvedValueOnce({ availablePoints: 20, pointRecovery: null });
+    const sendResponse = vi.fn();
+    handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    expect(chromeMock.runtime.sendMessage).not.toHaveBeenCalled();
+  });
 
   it("残り時間だけでも取得開始時の利用者と時刻で回復待ちを伝える", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1000);
@@ -166,7 +176,9 @@ describe("content router", () => {
     vi.mocked(getLoggedInUserId).mockReturnValue("viewer2");
     vi.mocked(Date.now).mockReturnValue(2000);
 
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ viewerId: "viewer1", observedAt: 1000 })
+    ));
     expect(chromeMock.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         snapshot: expect.objectContaining({
@@ -194,7 +206,7 @@ describe("content router", () => {
     expect(sendResponse).not.toHaveBeenCalled();
 
     resolveList(candidateResult);
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining(listResult)));
   });
 
   it("残高の取得中に配信者が変わったら古い候補を popup に返さない", async () => {

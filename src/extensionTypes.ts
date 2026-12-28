@@ -38,13 +38,16 @@ export type PointStatus = {
   availablePoints?: number;
   ownedPoints?: number;
   paidPoints?: number;
-  pointRecovery?: PointRecovery;
+  // 表示なしは undefined、表示があっても読み取れない場合は null。
+  pointRecovery?: PointRecovery | null;
 };
 
 export type ItemCandidateListResult =
   | {
       candidates: ItemCandidate[];
       pointStatus?: PointStatus;
+      viewerId?: string;
+      observedAt?: number;
       error?: undefined;
     }
   | {

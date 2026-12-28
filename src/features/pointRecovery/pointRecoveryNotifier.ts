@@ -34,7 +34,7 @@ export const isPointRecoveryObservedMessage = (
 };
 
 import {
-  extractPointRecoveryRemainingText,
+  parsePointRecoveryFromText,
   parseAvailablePointsFromText,
   parseOwnedPointsFromHtml,
   parseRemainingMillisecondsFromText,
@@ -44,12 +44,12 @@ import {
 export const stripHtmlToText = (html: string): string => {
   return stripScriptsAndStyles(html)
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&(?:nbsp|NonBreakingSpace|thinsp|ThinSpace|ensp|emsp|emsp13|emsp14|numsp|puncsp|hairsp|VeryThinSpace|MediumSpace|ThickSpace|Tab|NewLine);/g, " ")
     .replace(/&#(?:(\d+)|x([0-9a-f]+));/gi, (entity, decimal, hex) => {
       const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
       return code <= 0x10ffff && /\s/.test(String.fromCodePoint(code)) ? " " : entity;
     })
-    .replace(/\s+/g, " ")
+    .replace(/[^\S\r\n]+/g, " ")
     .trim();
 };
 
@@ -83,13 +83,17 @@ export const parsePointRecoverySnapshotFromHtml = (
   observedAt: number
 ): PointRecoverySnapshot | undefined => {
   const text = stripHtmlToText(html);
+  const recovery = parsePointRecoveryFromText(text);
+  if (recovery === null) {
+    return undefined;
+  }
 
   return buildPointRecoverySnapshot({
     userId,
     observedAt,
     availablePoints: parseAvailablePointsFromText(text),
     ownedPoints: parseOwnedPointsFromHtml(html),
-    remainingText: extractPointRecoveryRemainingText(text)
+    remainingText: recovery?.remainingText
   });
 };
 
@@ -112,10 +116,16 @@ export const didPointRecoveryComplete = (
     return false;
   }
 
-  return (
-    options?.alwaysNotifyIfNotPending === true ||
-    (previous?.userId === current.userId && previous.hasPendingRecovery)
-  );
+  if (previous?.userId !== current.userId || !previous.hasPendingRecovery) {
+    return options?.alwaysNotifyIfNotPending === true;
+  }
+  if (previous.availablePoints !== undefined && current.availablePoints !== undefined) {
+    return current.availablePoints > previous.availablePoints;
+  }
+  if (previous.ownedPoints !== undefined && current.ownedPoints !== undefined) {
+    return current.ownedPoints > previous.ownedPoints;
+  }
+  return true;
 };
 
 export const getNextCheckDelayMs = (snapshot: PointRecoverySnapshot): number | undefined => {

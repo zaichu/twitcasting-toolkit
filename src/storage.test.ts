@@ -23,6 +23,7 @@ const chromeMock = {
   storage: {
     local: {
       get: vi.fn(),
+      remove: vi.fn(),
       set: vi.fn().mockResolvedValue(undefined)
     },
     sync: {
@@ -37,6 +38,7 @@ vi.stubGlobal("chrome", chromeMock);
 describe("storage Facade", () => {
   beforeEach(() => {
     chromeMock.storage.local.get.mockReset();
+    chromeMock.storage.local.remove.mockReset().mockResolvedValue(undefined);
     chromeMock.storage.local.set.mockReset().mockResolvedValue(undefined);
     chromeMock.storage.sync.get.mockReset();
     chromeMock.storage.sync.set.mockReset().mockResolvedValue(undefined);
@@ -254,6 +256,35 @@ describe("storage Facade", () => {
   });
 
   describe("point recovery snapshot", () => {
+    it.each([
+      ["あとで見る viewer@example.invalid あと5分で", "あと5分で"],
+      ["あと viewer@example.invalid で", undefined]
+    ])("古い残り時間 %s を読み直すと時間以外が保存先にも残らない", async (remainingText, expected) => {
+      const snapshot = { userId: "viewer1", hasPendingRecovery: true, availablePoints: 20, remainingText };
+      chromeMock.storage.local.get.mockResolvedValue({ [POINT_RECOVERY_SNAPSHOT_KEY]: snapshot });
+      const clean = { ...snapshot, remainingText: expected };
+      await expect(getPointRecoverySnapshot()).resolves.toEqual(clean);
+      expect(chromeMock.storage.local.set).toHaveBeenCalledWith({ [POINT_RECOVERY_SNAPSHOT_KEY]: clean });
+    });
+
+    it("読めない本文しか残らない古い記録は削除する", async () => {
+      chromeMock.storage.local.get.mockResolvedValue({
+        [POINT_RECOVERY_SNAPSHOT_KEY]: {
+          userId: "viewer1", hasPendingRecovery: true, remainingText: "あと viewer@example.invalid で"
+        }
+      });
+      await expect(getPointRecoverySnapshot()).resolves.toBeUndefined();
+      expect(chromeMock.storage.local.remove).toHaveBeenCalledWith(POINT_RECOVERY_SNAPSHOT_KEY);
+    });
+
+    it("以前の版から受け取った観測も時間だけ保存する", async () => {
+      const snapshot = { userId: "viewer1", hasPendingRecovery: true, remainingText: "あとで見る あと5分で" };
+      await savePointRecoverySnapshot(snapshot);
+      expect(chromeMock.storage.local.set).toHaveBeenCalledWith({
+        [POINT_RECOVERY_SNAPSHOT_KEY]: { ...snapshot, remainingText: "あと5分で" }
+      });
+    });
+
     it("正しいスナップショットだけ返す", async () => {
       const snapshot = { userId: "viewer1", hasPendingRecovery: true, availablePoints: 50 };
       chromeMock.storage.local.get.mockResolvedValue({

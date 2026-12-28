@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
-import { SETTINGS_KEY, type ExtensionSettings } from "../extensionTypes";
+import { POINT_RECOVERY_SNAPSHOT_KEY, SETTINGS_KEY, type ExtensionSettings } from "../extensionTypes";
+import { parsePointRecoverySnapshotFromHtml } from "../features/pointRecovery/pointRecoveryNotifier";
 
 type ChromeMock = {
   tabs: { query: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn> };
   scripting: { executeScript: ReturnType<typeof vi.fn> };
-  storage: { sync: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> } };
+  storage: {
+    sync: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> };
+    onChanged: { addListener: ReturnType<typeof vi.fn>; removeListener: ReturnType<typeof vi.fn> };
+  };
   action: { setBadgeText: ReturnType<typeof vi.fn>; setTitle: ReturnType<typeof vi.fn> };
   runtime: { getManifest: ReturnType<typeof vi.fn> };
 };
@@ -25,7 +29,10 @@ const CANDIDATE_B = { index: 1, label: "ケーキ", point: 100, userId: "caster"
 const createChromeMock = (): ChromeMock => ({
   tabs: { query: vi.fn(), sendMessage: vi.fn() },
   scripting: { executeScript: vi.fn() },
-  storage: { sync: { get: vi.fn(), set: vi.fn() } },
+  storage: {
+    sync: { get: vi.fn(), set: vi.fn() },
+    onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
+  },
   action: { setBadgeText: vi.fn(), setTitle: vi.fn() },
   runtime: { getManifest: vi.fn() }
 });
@@ -270,6 +277,132 @@ describe("popup 表示の characterization", () => {
     expect(within(summary).getByText("32 pt")).toBeInTheDocument();
     expect(within(summary).getByText("不明")).toBeInTheDocument();
     expect(within(summary).getByText("-")).toBeInTheDocument();
+  });
+
+  it("開いたまま同じ利用者の新しい残高だけで最大回数を更新する", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer1",
+        observedAt: 1000,
+        candidates: [CANDIDATE_A],
+        pointStatus: {
+          ownedPoints: 340, availablePoints: 340, paidPoints: 50,
+          pointRecovery: { remainingText: "あと1分で", recoveredPoints: 500 }
+        }
+      }
+    });
+    const { unmount } = render(<App />);
+    await screen.findByLabelText("ポイント回復予定");
+    const requests = chromeMock.tabs.sendMessage.mock.calls.length;
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    const update = (userId: string, observedAt: number, points: number, area = "local") => {
+      const newValue = { userId, observedAt, ownedPoints: points, availablePoints: points, hasPendingRecovery: false };
+      act(() => listener?.({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, area));
+    };
+    const maximum = () => {
+      fireEvent.click(screen.getByRole("button", { name: "最大" }));
+      return screen.getByRole("spinbutton");
+    };
+    update("caster", 2000, 900);
+    update("viewer1", 2000, 900, "sync");
+    update("viewer1", 1000, 900);
+    expect(maximum()).toHaveValue(6);
+    update("viewer1", 2000, 500);
+    update("viewer1", 1500, 400);
+    expect(maximum()).toHaveValue(10);
+    expect(screen.getByLabelText("ポイント情報")).toHaveTextContent(/500 pt.*50 pt/);
+    expect(screen.queryByLabelText("ポイント回復予定")).toBeNull();
+    expect(chromeMock.tabs.sendMessage).toHaveBeenCalledTimes(requests);
+    unmount();
+    expect(chromeMock.storage.onChanged.removeListener).toHaveBeenCalledWith(listener);
+  });
+
+  it("満タンのページに人数と回復の説明があっても残高と最大回数を更新する", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer1", observedAt: 1000, candidates: [CANDIDATE_A],
+        pointStatus: {
+          availablePoints: 20,
+          pointRecovery: { remainingText: "あと5分で", recoveredPoints: 100 }
+        }
+      }
+    });
+    render(<App />);
+    await screen.findByLabelText("ポイント回復予定");
+    const html = "<p>利用可能ポイント 100 pt</p><p>あと3人</p><p>無料コインは時間とともに回復します</p>";
+    const newValue = parsePointRecoverySnapshotFromHtml(html, "viewer1", 2000);
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    act(() => listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local"));
+    expect(screen.getByLabelText("ポイント情報")).toHaveTextContent(/100 pt/);
+    expect(screen.queryByLabelText("ポイント回復予定")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    expect(screen.getByRole("spinbutton")).toHaveValue(2);
+  });
+
+  it("所有ポイントだけのページでも回復分を利用可能ポイントに反映して最大回数を更新する", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer1",
+        observedAt: 1000,
+        candidates: [{ ...CANDIDATE_A, point: 30 }],
+        pointStatus: {
+          ownedPoints: 2, availablePoints: 32,
+          pointRecovery: { remainingText: "あと1分で", recoveredPoints: 102 }
+        }
+      }
+    });
+    render(<App />);
+    await screen.findByLabelText("ポイント回復予定");
+    const requests = chromeMock.tabs.sendMessage.mock.calls.length;
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    const html = `<ul class="tw-point-having-props-display"><li>
+      <span class="tw-point-having-props-display__name">ポイント</span>
+      <span class="tw-point-having-props-display__amount">102</span>
+    </li></ul>`;
+    const newValue = parsePointRecoverySnapshotFromHtml(html, "viewer1", 2000);
+    act(() => listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local"));
+    expect(screen.getByLabelText("ポイント情報")).toHaveTextContent(/102 pt/);
+    expect(screen.queryByLabelText("ポイント回復予定")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    expect(screen.getByRole("spinbutton")).toHaveValue(4);
+    expect(chromeMock.tabs.sendMessage).toHaveBeenCalledTimes(requests);
+  });
+
+  it("以前の所有ポイントが不明なら所有だけの更新後に古い最大回数を使わない", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer1", observedAt: 1000, candidates: [CANDIDATE_A],
+        pointStatus: { availablePoints: 340 }
+      }
+    });
+    render(<App />);
+    await screen.findByRole("option");
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    const newValue = { userId: "viewer1", observedAt: 2000, ownedPoints: 500, hasPendingRecovery: false };
+    act(() => listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local"));
+    expect(screen.getByRole("button", { name: "最大" })).toBeDisabled();
+  });
+
+  it("候補の取得中に保存された新しい利用可能ポイントを古い応答で戻さない", async () => {
+    setupPopup({
+      listImplementation: (_, message) => {
+        if (message.type !== "list") {
+          return CHECKBOX_STATE;
+        }
+        const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+        const newValue = { userId: "viewer1", observedAt: 2000, availablePoints: 500, hasPendingRecovery: false };
+        listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local");
+        return {
+          viewerId: "viewer1", observedAt: 1000, candidates: [CANDIDATE_A],
+          pointStatus: { availablePoints: 340, ownedPoints: 340 }
+        };
+      }
+    });
+    render(<App />);
+    await screen.findByRole("option");
+    expect(screen.getByLabelText("ポイント情報")).toHaveTextContent(/500 pt/);
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    expect(screen.getByRole("spinbutton")).toHaveValue(10);
   });
 
   it("5a. 回復予定がある場合のみ回復文言が表示される", async () => {

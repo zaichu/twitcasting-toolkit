@@ -75,7 +75,27 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
     expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
   });
 
-  it.each(["&#160;", "&#xA0;", "&#32;", "&#x3000;"])(
+  it("改行で分かれた別の案内を回復待ちの表示とつなげない", () => {
+    const html = "<p>利用可能ポイント 100 pt</p><p>あと5分で終了</p>\n<p>100ptに回復しました</p>";
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toMatchObject({
+      availablePoints: 100,
+      hasPendingRecovery: false
+    });
+  });
+
+  it("回復表示が読めないときは残高があっても観測を見送る", () => {
+    const html = "<p>利用可能ポイント 20 pt</p><p>あと数分で100ptに回復</p>";
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
+  });
+
+  it("先行する本文を除き、回復表示の5分後に1分の余裕を加えて予約する", () => {
+    const html = "<p>あとで見る メール:viewer@example.invalid</p><p>利用可能ポイント 20 pt</p><p>あと5分で100ptに回復</p>";
+    const snapshot = parsePointRecoverySnapshotFromHtml(html, userId, observedAt);
+    expect(snapshot?.remainingText).toBe("あと5分で");
+    expect(getNextCheckDelayMs(snapshot!)).toBe(360_000);
+  });
+
+  it.each(["&thinsp;", "&ensp;", "&emsp;", "&#160;", "&#xA0;", "&#32;", "&#x3000;"])(
     "空白が &nbsp; から %s に変わっても回復待ちを維持する",
     (space) => {
       const html = "<p>利用可能ポイント 20 pt</p><p>あと5分で100&nbsp;ptに回復</p>";
@@ -194,6 +214,14 @@ describe("didPointRecoveryComplete", () => {
         { userId, hasPendingRecovery: false, availablePoints: 100 }
       )
     ).toBe(true);
+  });
+
+  it("所有ポイントが増えていなければ起動時でも通知しない", () => {
+    expect(didPointRecoveryComplete(
+      { userId, hasPendingRecovery: true, ownedPoints: 20 },
+      { userId, hasPendingRecovery: false, ownedPoints: 20 },
+      { alwaysNotifyIfNotPending: true }
+    )).toBe(false);
   });
 
   it("回復待ちが継続中なら false", () => {
