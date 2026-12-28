@@ -35,17 +35,14 @@ export const setCheckboxValue = (checkbox: HTMLInputElement, checked: boolean): 
 };
 
 export const runCheckboxAction = (action: CheckboxAction): CheckboxActionResult => {
-  let changed = 0;
+  const initial = getCheckboxes().map(checkbox => ({ checkbox, checked: checkbox.checked }));
 
-  getCheckboxes().forEach((checkbox) => {
-    const nextValue = action === "invert" ? !checkbox.checked : action === "check";
-    if (setCheckboxValue(checkbox, nextValue)) {
-      changed += 1;
-    }
+  initial.forEach(({ checkbox, checked }) => {
+    setCheckboxValue(checkbox, action === "invert" ? !checked : action === "check");
   });
 
   return {
     ...getCheckboxState(),
-    changed
+    changed: initial.filter(({ checkbox, checked }) => checkbox.checked !== checked).length
   };
 };

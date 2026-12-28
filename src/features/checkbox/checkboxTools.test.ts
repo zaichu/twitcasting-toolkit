@@ -63,6 +63,28 @@ describe("checkboxTools", () => {
     expect(checkbox.checked).toBe(false);
   });
 
+  it("すべて選択に子2件が連動しても開始時の値から反転する", () => {
+    document.body.innerHTML = '<input type="checkbox">'.repeat(3);
+    const [parent, ...children] = document.querySelectorAll("input");
+    parent.addEventListener("change", () => {
+      children.forEach(child => { child.checked = parent.checked; });
+    });
+    children.forEach(child => child.addEventListener("change", () => {
+      parent.checked = children.every(input => input.checked);
+    }));
+
+    expect(runCheckboxAction("invert")).toMatchObject({ changed: 3, checked: 3 });
+    expect(runCheckboxAction("invert")).toMatchObject({ changed: 3, checked: 0 });
+  });
+
+  it("ページ側が変更を戻したチェック欄は変更件数に含めない", () => {
+    document.body.innerHTML = '<input type="checkbox">';
+    const checkbox = document.querySelector("input")!;
+    checkbox.addEventListener("change", () => { checkbox.checked = false; });
+
+    expect(runCheckboxAction("invert")).toMatchObject({ changed: 0, checked: 0 });
+  });
+
   it("runs bulk checkbox actions", () => {
     document.body.innerHTML = `
       <input type="checkbox" checked />
