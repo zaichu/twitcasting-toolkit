@@ -112,23 +112,26 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toMatch(/配信者/);
   });
 
-  it("送信フォームが再描画されただけなら次を送らない", async () => {
+  it.each(["caster", "other"])("再描画されたフォームの宛先が %s なら照合結果に従う", async (userId) => {
     stubGiftItem();
     const { button } = placeSendButton(giftAction(), false);
     const secondClick = vi.fn();
     button.addEventListener("click", () => {
       button.form!.remove();
-      placeSendButton().button.addEventListener("click", secondClick);
+      placeSendButton(giftAction(userId)).button.addEventListener("click", secondClick);
     });
     setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
-    expect(secondClick).not.toHaveBeenCalled();
-    expect(result.stoppedReason).toMatch(/確認/);
+    expect(secondClick).toHaveBeenCalledTimes(userId === "caster" ? 1 : 0);
+    expect(result.sent).toBe(userId === "caster" ? 2 : 1);
+    if (userId === "other") expect(result.stoppedReason).toMatch(/送信先/);
   });
 
   it.each([
     [2, 550, "必要なポイントが不足しています。", /不足/],
+    [2, 550, "必要なポイントが不足しています", /不足/],
+    [2, 550, "ライブが終了しました", /終了/],
     [3, 100, "配信は終了しました。", /終了/],
     [1, 550, "必要なポイントが不足しています。", /不足/]
   ] as const)("%i回指定で最初のクリックから%i ms後に%sと出たら止まる", async (count, delay, notice, reason) => {
@@ -143,18 +146,36 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toMatch(reason);
   });
 
-  it("応答がない場合は待ち時間を制限して再送しない", async () => {
+  it.each([
+    "配信終了後もご利用いただけます。",
+    "ポイントが不足している場合は購入してください。",
+    "配信が終了しましたら一覧へ戻ります。"
+  ])("商品説明「%s」を停止の知らせとして扱わない", async (description) => {
     stubGiftItem();
-    const { click } = placeSendButton(giftAction(), false);
+    const notice = showNotice(description);
+    notice.className = "";
+    notice.id = "tw-item-window-data";
+    const { click } = placeSendButton();
     setupScripting((options) => options.func(options.args[0]));
-    vi.useFakeTimers();
-    try {
-      const pending = runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
-      await vi.advanceTimersByTimeAsync(1200);
-      expect(click).toHaveBeenCalledOnce();
-      expect((await pending).stoppedReason).toMatch(/確認/);
-    } finally {
-      vi.useRealTimers();
+
+    const result = await runRepeatedSend();
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(result.stoppedReason).toBeUndefined();
+  });
+
+  it("フォームが閉じず警告も出ない場合は待ち時間を制限して指定回数まで続ける", async () => {
+    stubGiftItem();
+    const { button } = placeSendButton(giftAction(), false);
+    const times: number[] = [];
+    button.addEventListener("click", () => times.push(performance.now()));
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend(6);
+    expect(times).toHaveLength(6);
+    expect(result).toMatchObject({ sent: 6, stoppedReason: undefined });
+    for (let i = 1; i < times.length; i++) {
+      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(550);
+      expect(times[i] - times[i - 1]).toBeLessThanOrEqual(600);
     }
   });
 

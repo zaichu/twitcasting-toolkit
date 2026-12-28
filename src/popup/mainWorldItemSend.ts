@@ -23,7 +23,7 @@ export const runItemSendInMainWorld = async (
       const sendButtonTimeoutMs = 10000;
       const sendButtonPollMs = 100;
       const sendDelayMs = 300;
-      const resultTimeoutMs = 1200;
+      const resultTimeoutMs = 560;
       const targetError = "配信者が変わったか、表示中の配信者を確認できません";
       const insufficientPointsMessage = "必要なポイントが不足しています。";
 
@@ -119,11 +119,11 @@ export const runItemSendInMainWorld = async (
           if (!isVisibleElement(notice)) {
             continue;
           }
-          const text = notice.innerText ?? notice.textContent ?? "";
-          if (/ポイント(が|は)?(不足|足りません|足りない)/.test(text)) {
+          const text = (notice.innerText ?? notice.textContent ?? "").trim();
+          if (/必要なポイントが不足しています(?:[。！!]|\s*$)/m.test(text)) {
             return insufficientPointsMessage;
           }
-          if (/(配信|ライブ)(が|は)?終了/.test(text)) {
+          if (/(?:配信|ライブ)[がは]終了しました(?:[。！!]|\s*$)/m.test(text)) {
             return "配信が終了しました。";
           }
         }
@@ -210,11 +210,8 @@ export const runItemSendInMainWorld = async (
           const elapsed = performance.now() - start;
           const form = document.getElementById("gift_form");
           const closed = !form || form.hidden || getComputedStyle(form).display === "none";
-          if (closed && (!more || elapsed >= sendDelayMs)) {
+          if (elapsed >= resultTimeoutMs || (closed && (!more || elapsed >= sendDelayMs))) {
             return undefined;
-          }
-          if (elapsed >= resultTimeoutMs) {
-            return "送信結果を確認できませんでした。再実行する前に送信状況を確認してください";
           }
           await wait(Math.min(50, Math.ceil(resultTimeoutMs - elapsed)));
         }
