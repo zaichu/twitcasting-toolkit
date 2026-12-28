@@ -44,7 +44,7 @@ export const getPointStatusFromDocument = (root: ParentNode): PointStatus | unde
     pointStatus.paidPoints = paidPoints;
   }
 
-  if (pointRecovery) {
+  if (pointRecovery !== undefined) {
     pointStatus.pointRecovery = pointRecovery;
   }
 

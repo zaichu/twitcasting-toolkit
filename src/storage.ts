@@ -8,6 +8,7 @@ import {
   PointRecoverySnapshot,
   SETTINGS_KEY
 } from "./extensionTypes";
+import { parseRemainingTime } from "./features/point/pointText";
 
 export const isCheckboxRule = (value: unknown): value is CheckboxRule => {
   if (!value || typeof value !== "object") {
@@ -94,13 +95,49 @@ export const saveLoggedInUserId = (userId: string): Promise<void> => {
   return chrome.storage.local.set({ [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: userId });
 };
 
+const cleanSnapshot = (snapshot: PointRecoverySnapshot): PointRecoverySnapshot => {
+  if (snapshot.remainingText === undefined) {
+    return snapshot;
+  }
+  const remainingText = snapshot.hasPendingRecovery
+    ? parseRemainingTime(snapshot.remainingText)?.remainingText
+    : undefined;
+  return remainingText === snapshot.remainingText ? snapshot : { ...snapshot, remainingText };
+};
+
 export const getPointRecoverySnapshot = async (): Promise<PointRecoverySnapshot | undefined> => {
   const stored = await chrome.storage.local.get(POINT_RECOVERY_SNAPSHOT_KEY);
   const value = stored[POINT_RECOVERY_SNAPSHOT_KEY];
 
-  return isPointRecoverySnapshot(value) ? value : undefined;
+  if (!isPointRecoverySnapshot(value)) {
+    return undefined;
+  }
+  const snapshot = cleanSnapshot(value);
+  if (!isPointRecoverySnapshot(snapshot)) {
+    await chrome.storage.local.remove(POINT_RECOVERY_SNAPSHOT_KEY);
+    return undefined;
+  }
+  if (snapshot !== value) {
+    await chrome.storage.local.set({ [POINT_RECOVERY_SNAPSHOT_KEY]: snapshot });
+  }
+  return snapshot;
 };
 
 export const savePointRecoverySnapshot = (snapshot: PointRecoverySnapshot): Promise<void> => {
-  return chrome.storage.local.set({ [POINT_RECOVERY_SNAPSHOT_KEY]: snapshot });
+  const clean = cleanSnapshot(snapshot);
+  return isPointRecoverySnapshot(clean)
+    ? chrome.storage.local.set({ [POINT_RECOVERY_SNAPSHOT_KEY]: clean })
+    : Promise.resolve();
+};
+
+export const watchPointRecoverySnapshot = (onChange: (snapshot: PointRecoverySnapshot) => void) => {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    const value = changes[POINT_RECOVERY_SNAPSHOT_KEY]?.newValue;
+    if (area === "local" && isPointRecoverySnapshot(value)) {
+      onChange(cleanSnapshot(value));
+    }
+  };
+  const { onChanged } = chrome.storage;
+  onChanged.addListener(listener);
+  return () => onChanged.removeListener(listener);
 };

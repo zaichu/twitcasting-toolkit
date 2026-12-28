@@ -70,6 +70,10 @@ describe("extractPointRecoveryRemainingText", () => {
 });
 
 describe("parseRemainingMillisecondsFromText", () => {
+  it("旧形式の本文に別の時間があっても回復直前の時間で予約する", () => {
+    expect(parseRemainingMillisecondsFromText("あと1時間で終了 あと5分で")).toBe(300_000);
+  });
+
   it("時間と分から残りミリ秒を計算する", () => {
     expect(parseRemainingMillisecondsFromText("あと1時間50分で")).toBe(
       (1 * 60 * 60 + 50 * 60) * 1000

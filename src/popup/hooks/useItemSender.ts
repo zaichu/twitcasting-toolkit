@@ -1,10 +1,11 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   ItemCandidate,
   ItemSendResult,
+  PointRecoverySnapshot,
   PointStatus
 } from "../../extensionTypes";
-import { savePointRecoveryNotificationEnabled } from "../../storage";
+import { savePointRecoveryNotificationEnabled, watchPointRecoverySnapshot } from "../../storage";
 import { sendToTab } from "../popupChrome";
 import { runItemSendInMainWorld } from "../mainWorldItemSend";
 import { clampItemSendCount } from "../../features/dom/domUtils";
@@ -19,6 +20,28 @@ type UseItemSenderOptions = {
   setError: Dispatch<SetStateAction<string | undefined>>;
 };
 
+type ViewerPoints = PointStatus & { viewerId?: string; observedAt?: number };
+
+const applySnapshot = (current: ViewerPoints | undefined, snapshot?: PointRecoverySnapshot) => {
+  if (
+    !snapshot || current?.viewerId !== snapshot.userId ||
+    current.observedAt === undefined || snapshot.observedAt === undefined ||
+    snapshot.observedAt <= current.observedAt
+  ) {
+    return current;
+  }
+  return {
+    ...current,
+    observedAt: snapshot.observedAt,
+    availablePoints: snapshot.availablePoints ?? current.availablePoints,
+    ownedPoints: snapshot.availablePoints === undefined && snapshot.ownedPoints === undefined
+      ? current.ownedPoints : snapshot.ownedPoints,
+    pointRecovery: snapshot.hasPendingRecovery && snapshot.remainingText && current.pointRecovery
+      ? { ...current.pointRecovery, remainingText: snapshot.remainingText }
+      : undefined
+  };
+};
+
 export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const latestLoad = useRef(0);
@@ -28,10 +51,16 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const [itemCandidates, setItemCandidates] = useState<ItemCandidate[]>([]);
   // 初回だけ先頭を選ぶ。再取得で選択が外れた後は null のまま選び直しを待つ。
   const [selectedItem, setSelectedItem] = useState<ItemCandidate | null>();
-  const [pointStatus, setPointStatus] = useState<PointStatus>();
+  const [pointStatus, setPointStatus] = useState<ViewerPoints>();
+  const latestSnapshot = useRef<PointRecoverySnapshot | undefined>(undefined);
   const [itemCount, setItemCount] = useState(1);
   const [itemResult, setItemResult] = useState<ItemSendResult>();
   const [pointRecoveryNotificationEnabled, setPointRecoveryNotificationEnabled] = useState(true);
+
+  useEffect(() => watchPointRecoverySnapshot((snapshot) => {
+    latestSnapshot.current = snapshot;
+    setPointStatus((current) => applySnapshot(current, snapshot));
+  }), []);
 
   const clearItemState = () => {
     setItemCandidates([]);
@@ -66,11 +95,14 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
       if (loadId !== latestLoad.current) {
         return;
       }
-      if (result.error) {
+      if (result.error !== undefined) {
         throw new Error(result.error);
       }
       setItemCandidates(result.candidates);
-      setPointStatus(result.pointStatus);
+      setPointStatus(applySnapshot(
+        { ...result.pointStatus, viewerId: result.viewerId, observedAt: result.observedAt },
+        latestSnapshot.current
+      ));
       setSelectedItem((current) => {
         if (current === undefined) {
           return result.candidates[0];

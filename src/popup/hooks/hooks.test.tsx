@@ -18,6 +18,7 @@ const setupChrome = (options?: {
     tabs: { query, sendMessage },
     scripting: { executeScript: vi.fn(async () => [{ result: { requested: 1, sent: 1 } }]) },
     storage: {
+      onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
       sync: { get: vi.fn(async () => ({})), set: syncSet }
     }
   });

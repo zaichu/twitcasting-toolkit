@@ -487,6 +487,20 @@ describe("itemSender", () => {
     });
   });
 
+  it("ポイントページで先行する本文を含めず、画面と背景で同じ回復待ちを読む", async () => {
+    const html = "<p>あとで見る viewer@example.invalid</p><p>利用可能ポイント 20 pt</p><p>あと5分で100&thinsp;ptに回復</p>";
+    stubFetchResponse(html);
+    const status = await getAccountPointStatus("viewer1");
+    expect(status?.pointRecovery).toEqual({ remainingText: "あと5分で", recoveredPoints: 100 });
+    expect(parsePointRecoverySnapshotFromHtml(html, "viewer1", 1)?.remainingText)
+      .toBe(status?.pointRecovery?.remainingText);
+  });
+
+  it("読めない回復表示と回復待ちなしを区別する", async () => {
+    stubFetchResponse("<p>利用可能ポイント 20 pt</p><p>あと数分で100ptに回復</p>");
+    await expect(getAccountPointStatus("viewer1")).resolves.toEqual({ availablePoints: 20, pointRecovery: null });
+  });
+
   it.each(["script", "style"])("ポイントページの%s内の回復待ちは取得時も通知時も無視する", async (tag) => {
     const html = `<p>利用可能ポイント 100 pt</p><${tag}>あと30分で100ptに回復</${tag}>`;
     stubFetchResponse(html);

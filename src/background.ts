@@ -92,9 +92,12 @@ const runEvaluation = async (
     return;
   }
 
-  const shouldNotify =
-    didPointRecoveryComplete(previousSnapshot, currentSnapshot, options) &&
-    (await isPointRecoveryNotificationEnabled());
+  const completed = didPointRecoveryComplete(previousSnapshot, currentSnapshot, options);
+  const wasPending = previousSnapshot?.userId === currentSnapshot.userId && previousSnapshot.hasPendingRecovery;
+  if (wasPending && !currentSnapshot.hasPendingRecovery && !completed) {
+    return;
+  }
+  const shouldNotify = completed && (await isPointRecoveryNotificationEnabled());
 
   if (currentSnapshot.userId !== (await getStoredLoggedInUserId())) {
     return;
@@ -104,7 +107,7 @@ const runEvaluation = async (
   if (shouldNotify) {
     await notifyPointRecoveryCompleted(currentSnapshot);
   }
-  if (didPointRecoveryComplete(previousSnapshot, currentSnapshot)) {
+  if (wasPending && completed) {
     await chrome.alarms.clear(POINT_RECOVERY_RECHECK_ALARM_NAME);
   } else {
     await scheduleRecheck(currentSnapshot);

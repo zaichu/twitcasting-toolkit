@@ -108,6 +108,50 @@ describe("background: 無料コイン回復バッジ", () => {
     );
   });
 
+  it("細い空白を含む回復待ちを2回確認し、20→100ptの回復だけを1回通知する", async () => {
+    const stored = { [POINT_RECOVERY_LOGGED_IN_USER_ID_KEY]: "viewer1" };
+    chromeMock.storage.local.get.mockResolvedValue(stored);
+    chromeMock.storage.local.set.mockImplementation(async (value) => {
+      Object.assign(stored, value);
+    });
+    const waiting = "<p>利用可能ポイント 20 pt</p><p>あと5分で100&thinsp;ptに回復</p>";
+    let html = waiting;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(html)));
+    const check = async () => {
+      const count = chromeMock.storage.local.set.mock.calls.length;
+      onAlarmHandler({ name: POINT_RECOVERY_WATCH_ALARM_NAME });
+      await vi.waitFor(() => expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(count + 1));
+    };
+    for (let i = 0; i < 2; i++) {
+      onMessageHandler({
+        feature: POINT_RECOVERY_FEATURE,
+        type: POINT_RECOVERY_OBSERVED_TYPE,
+        snapshot: { ...previousSnapshot, observedAt: Date.now(), availablePoints: 20, remainingText: "あと5分で" }
+      });
+      await vi.waitFor(() => expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(i * 2 + 1));
+      await check();
+    }
+    expect(chromeMock.notifications.create).not.toHaveBeenCalled();
+    expect(chromeMock.action.setBadgeText).not.toHaveBeenCalled();
+    html = "<p>利用可能ポイント 100 pt</p>";
+    await check();
+    await check();
+    expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("待ち表示が消えても残高が同じなら待ちを維持し、増えてから通知する", async () => {
+    onMessageHandler({
+      feature: POINT_RECOVERY_FEATURE,
+      type: POINT_RECOVERY_OBSERVED_TYPE,
+      snapshot: { ...currentSnapshot, availablePoints: 50 }
+    });
+    await dispatchRecoveryObserved();
+    expect(chromeMock.storage.local.set).toHaveBeenCalledExactlyOnceWith({
+      [POINT_RECOVERY_SNAPSHOT_KEY]: currentSnapshot
+    });
+    expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+  });
+
   it("回復完了時にバッジ表示と通知保存を行う", async () => {
     await dispatchRecoveryObserved();
 
