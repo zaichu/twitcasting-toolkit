@@ -105,7 +105,7 @@ describe("popup 表示の characterization", () => {
     const listbox = screen.getByRole("listbox", { name: "アイテム" });
     expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "再試行" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "最大" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "チェック" }));
@@ -136,7 +136,7 @@ describe("popup 表示の characterization", () => {
       type: "list"
     });
 
-    const execute = screen.getByRole("button", { name: "実行" });
+    const execute = screen.getByRole("button", { name: /実行/ });
     fireEvent.click(execute);
     await waitFor(() => expect(execute).toBeEnabled());
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
@@ -155,7 +155,7 @@ describe("popup 表示の characterization", () => {
     expect(within(listbox).queryAllByRole("option")).toHaveLength(0);
     expect(screen.queryByText(/取得に失敗/)).toBeNull();
     expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
   });
 
   it("2b. 候補取得が失敗応答のときエラー表示し再試行できる", async () => {
@@ -166,7 +166,7 @@ describe("popup 表示の characterization", () => {
 
     expect(await screen.findByText(/アイテム候補の取得に失敗しました/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "実行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
   });
 
   it("3. 候補があるとき一覧表示され先頭が選択状態になる", async () => {
@@ -207,7 +207,7 @@ describe("popup 表示の characterization", () => {
       candidates: [{ ...CANDIDATE_B, index: 0 }, { ...CANDIDATE_A, index: 1 }]
     });
     fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
-    const execute = screen.getByRole("button", { name: "実行" });
+    const execute = screen.getByRole("button", { name: /実行/ });
     await waitFor(() => expect(execute).toBeEnabled());
     fireEvent.click(execute);
     await waitFor(() => expect(execute).toBeEnabled());
@@ -228,7 +228,7 @@ describe("popup 表示の characterization", () => {
     chromeMock.tabs.sendMessage.mockResolvedValue({ candidates: [replacement] });
     fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
     await waitFor(() => expect(screen.getByRole("option")).toBeEnabled());
-    const execute = screen.getByRole("button", { name: "実行" });
+    const execute = screen.getByRole("button", { name: /実行/ });
     expect(screen.queryByRole("option", { selected: true })).toBeNull();
     expect(execute).toBeDisabled();
     fireEvent.click(execute);
@@ -364,7 +364,7 @@ describe("popup 表示の characterization", () => {
     expect(await screen.findByRole("option", { name: /お茶/ })).toBeInTheDocument();
     expect(screen.getByText(/設定を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /無料コイン回復通知/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "実行" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeEnabled();
   });
 
   it("6b. 通知トグルの保存に失敗するとエラー表示し元に戻る", async () => {
@@ -505,9 +505,17 @@ describe("popup 表示の characterization", () => {
 
     expect(await screen.findByText("1 件の候補を検出")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "最大" }));
-    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: /6回.*実行.*300\s*pt/ }));
 
-    expect(await screen.findByText("6 / 6 回実行")).toBeInTheDocument();
+    expect(await screen.findByText(/6 \/ 6 .*試行/)).toBeInTheDocument();
+  });
+
+  it("単価の分からない候補に切り替えると送信回数だけを示す", async () => {
+    setupPopup({ listResult: { candidates: [CANDIDATE_A, { ...CANDIDATE_B, point: undefined }] } });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("option", { name: /ケーキ/ }));
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
+    expect(screen.getByRole("button", { name: /3回.*実行/ })).not.toHaveTextContent(/pt/);
   });
 
   it("7c. 購入不可のとき「最大」ボタンは無効", async () => {
@@ -569,17 +577,17 @@ describe("popup 表示の characterization", () => {
     render(<App />);
 
     await screen.findByRole("option", { name: /お茶/ });
-    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: /実行/ }));
 
     // 送信結果メッセージが表示される
-    expect(await screen.findByText("1 / 1 回実行")).toBeInTheDocument();
+    expect(await screen.findByText(/1 \/ 1 .*試行/)).toBeInTheDocument();
 
     // 再取得でポイント表示が更新されても結果メッセージは残る
     await waitFor(() => {
       expect(screen.getByText("290 pt")).toBeInTheDocument();
     });
     expect(listCalls).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("1 / 1 回実行")).toBeInTheDocument();
+    expect(screen.getByText(/1 \/ 1 .*試行/)).toBeInTheDocument();
   });
 
   it("送信中にツールを切り替えて候補取得が終わっても再実行できない", async () => {
@@ -593,13 +601,13 @@ describe("popup 表示の characterization", () => {
     render(<App />);
 
     await screen.findByRole("option", { name: /お茶/ });
-    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: /実行/ }));
     fireEvent.click(screen.getByRole("button", { name: "チェック" }));
     chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_A, CANDIDATE_B] });
     fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
     await screen.findByRole("option", { name: /ケーキ/ });
 
-    const execute = screen.getByRole("button", { name: "実行" });
+    const execute = screen.getByRole("button", { name: /実行/ });
     expect(execute).toBeDisabled();
     fireEvent.click(execute);
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(1);
@@ -613,7 +621,7 @@ describe("popup 表示の characterization", () => {
     render(<App />);
     await screen.findByRole("option", { name: /お茶/ });
     chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
-    const execute = screen.getByRole("button", { name: "実行" });
+    const execute = screen.getByRole("button", { name: /実行/ });
     fireEvent.click(execute);
     await screen.findByRole("option", { name: /ケーキ/ });
     expect(screen.getByText(/send failed/)).toBeInTheDocument();
@@ -631,7 +639,7 @@ describe("popup 表示の characterization", () => {
     render(<App />);
     await screen.findByRole("option", { name: /お茶/ });
     chromeMock.tabs.sendMessage.mockRejectedValueOnce(new Error("list failed"));
-    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: /実行/ }));
     await screen.findByRole("button", { name: "再試行" });
     expect(screen.getByText(/send failed/)).toBeInTheDocument();
   });
@@ -647,7 +655,7 @@ describe("popup 表示の characterization", () => {
         fail = () => reject(new Error("list failed"));
       }))
       .mockResolvedValueOnce({ candidates: [CANDIDATE_B] });
-    fireEvent.click(screen.getByRole("button", { name: "実行" }));
+    fireEvent.click(screen.getByRole("button", { name: /実行/ }));
     fireEvent.click(screen.getByRole("button", { name: "チェック" }));
     fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
     await screen.findByRole("option", { name: /ケーキ/ });

@@ -1,4 +1,5 @@
 import type { ItemCandidateListResult, PointStatus } from "../../extensionTypes";
+import { getTargetUserId } from "../../features/itemSender/itemCandidates";
 import {
   buildPointRecoverySnapshot,
   POINT_RECOVERY_FEATURE,
@@ -47,14 +48,17 @@ export const handleItemSenderList: ContentMessageHandler = (_message, _sender, s
   const observedAt = Date.now();
   const accountPromise = getAccountPointStatus(userId);
   listItemCandidates()
-    .then(async ({ candidates, ajaxPointStatus }) => {
+    .then(async ({ candidates, ajaxPointStatus, error }) => {
       const pointStatus = await getPointStatus(ajaxPointStatus, accountPromise);
-      const result: ItemCandidateListResult = { candidates, pointStatus };
       // 表示用に補ったページ上の残高だけでは回復完了を判定できない。
       const accountStatus = await accountPromise;
       if (userId && accountStatus) {
         notifyBackgroundOfPointRecovery(userId, accountStatus, observedAt);
       }
+      const changed = candidates.length > 0 && candidates[0].userId !== getTargetUserId();
+      const result: ItemCandidateListResult = error || changed
+        ? { candidates: [], error: error ?? "配信者が変わったため、一覧を再取得してください" }
+        : { candidates, pointStatus };
       sendResponse(result);
     })
     .catch(() => {

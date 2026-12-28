@@ -28,6 +28,54 @@ describe("itemSender", () => {
     return { candidates, pointStatus };
   };
 
+  const coinLink = (userId: string) => `
+    <a class="tw-item-list-item" href="javascript:giftItem('${userId}', 'coin', true)">
+      <span class="tw-item-list-item-name">コイン</span>
+    </a>`;
+
+  it.each(["一覧", "ページ", "埋め込み"])("%sの同名候補から表示中の配信者だけを選ぶ", async (source) => {
+    setBroadcasterMeta("caster");
+    const links = coinLink("other") + coinLink("caster");
+    stubFetchResponse(links, source === "一覧" ? 200 : 503);
+    if (source === "ページ") {
+      document.body.innerHTML = links;
+    } else if (source === "埋め込み") {
+      document.body.innerHTML = coinLink("other") +
+        embeddedItemBoxScript({ items: [COIN_ITEM] }, "other") +
+        embeddedItemBoxScript({ items: [COIN_ITEM] }, "caster");
+    }
+
+    expect((await listItemCandidates()).candidates).toMatchObject([
+      { index: 0, userId: "caster", itemId: "coin" }
+    ]);
+  });
+
+  it("配信者を特定できないときはページ上の候補を使わず理由を返す", async () => {
+    document.body.innerHTML = coinLink("other");
+    expect(await listItemCandidates()).toMatchObject({ candidates: [], error: expect.stringMatching(/配信者/) });
+  });
+
+  it("別の配信者宛てしかないときは候補を出さず理由を返す", async () => {
+    setBroadcasterMeta("caster");
+    stubFetchResponse(coinLink("other"));
+    expect(await listItemCandidates()).toMatchObject({ candidates: [], error: expect.stringMatching(/送信先/) });
+  });
+
+  it("送信ウィンドウの宛先だけで表示中の配信者を決めない", async () => {
+    document.body.innerHTML = '<div id="tw-item-window" data-target-user-id="other"></div>' + coinLink("other");
+    const fetchMock = stubFetchResponse("", 503);
+    expect(await listItemCandidates()).toMatchObject({ candidates: [], error: expect.stringMatching(/配信者/) });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("取得中に配信者が変わったら古い一覧を使わない", async () => {
+    setBroadcasterMeta("caster");
+    stubFetchResponse(coinLink("caster"));
+    const pending = listItemCandidates();
+    setBroadcasterMeta("other");
+    expect(await pending).toMatchObject({ candidates: [], error: expect.stringMatching(/配信者/) });
+  });
+
   it("normalizes labels", () => {
     expect(normalizeText("  お茶\n  送信  ")).toBe("お茶 送信");
   });
@@ -63,6 +111,8 @@ describe("itemSender", () => {
   });
 
   it("lists selectable TwitCasting item candidates without text input", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     document.body.innerHTML = `
       <div class="tw-item-list">
         <a href="javascript:giftItem('c:studying777', 'coin', true);" class="tw-item-list-item">
@@ -88,6 +138,8 @@ describe("itemSender", () => {
   });
 
   it("lists embedded TwitCasting items before the page item list is opened", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     setEmbeddedItemBox({
       items: [
         COIN_ITEM,
@@ -191,6 +243,8 @@ describe("itemSender", () => {
   });
 
   it("埋め込みデータの空白IDや送信先のない呼び出しを候補にしない", async () => {
+    setBroadcasterMeta("caster");
+    stubFetchResponse("", 503);
     document.body.innerHTML =
       embeddedItemBoxScript({ items: [COIN_ITEM] }, " ") +
       embeddedItemBoxScript({ items: [{ ...COIN_ITEM, item_id: " " }] }, "caster") +
@@ -284,6 +338,8 @@ describe("itemSender", () => {
   });
 
   it("prefers the item window when reading fallback point purchase text", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     document.body.innerHTML = `
       <aside>999 ポイント購入</aside>
       <div id="tw-item-window-data">
@@ -443,6 +499,7 @@ describe("itemSender", () => {
   });
 
   it("loads point status from the logged-in user's points page", async () => {
+    setBroadcasterMeta();
     document.body.innerHTML = `
       <nav class="tw-global-header" data-user-id="zaichu6"></nav>
       ${embeddedItemBoxScript({
@@ -507,6 +564,7 @@ describe("itemSender", () => {
   });
 
   it("returns item candidates when the logged-in user's points page times out", async () => {
+    setBroadcasterMeta();
     vi.useFakeTimers();
     document.body.innerHTML = `
       <nav class="tw-global-header" data-user-id="zaichu6"></nav>
@@ -616,7 +674,7 @@ describe("itemSender", () => {
 
   it("does not load a points page from unrelated data-user-id attributes", async () => {
     document.body.innerHTML = `
-      <div class="tw-user-header" data-user-id="streamer"></div>
+      <div class="tw-user-header" data-user-id="c:studying777"></div>
       ${embeddedItemBoxScript({
         available_point: 32,
         items: [COIN_ITEM],
@@ -636,12 +694,12 @@ describe("itemSender", () => {
         }
       ]
     });
-    expect(fetchMock).not.toHaveBeenCalledWith("/streamer/points", {
-      credentials: "include"
-    });
+    expect(fetchMock).not.toHaveBeenCalledWith("/c%3Astudying777/points", expect.anything());
   });
 
   it("does not use embedded top-level point as available points", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     setEmbeddedItemBox({
       point: 132,
       items: [COIN_ITEM],
@@ -660,6 +718,8 @@ describe("itemSender", () => {
   });
 
   it("uses embedded available_point as available points", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     setEmbeddedItemBox({
       point: 132,
       available_point: 32,
@@ -679,6 +739,8 @@ describe("itemSender", () => {
   });
 
   it("ignores broken embedded JSON without throwing", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     document.body.innerHTML = `
       <script>
         window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(
@@ -694,6 +756,8 @@ describe("itemSender", () => {
   });
 
   it("ignores embedded calls without items without throwing", async () => {
+    setBroadcasterMeta();
+    stubFetchResponse("", 503);
     document.body.innerHTML = `
       <script>
         window.TwScripts.ItemBoxWebUI.initItemBoxWebUI(

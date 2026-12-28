@@ -102,12 +102,13 @@ export const getDomItemCandidates = (root: ParentNode = document): ItemCandidate
 };
 
 export const getTargetUserId = (): string | undefined => {
-  return (
-    parsePageVariableUserId() ??
-    document.querySelector<HTMLElement>("#tw-item-window")?.dataset.targetUserId ??
-    document.querySelector<HTMLElement>(".tw-user-header")?.dataset.userId ??
-    document.querySelector<HTMLElement>(".tw-next-watch-list")?.dataset.userId
-  );
+  const headers = document.querySelectorAll<HTMLElement>(".tw-user-header[data-user-id]");
+  const userId = parsePageVariableUserId() ?? headers[0]?.dataset.userId;
+  const target = document.querySelector<HTMLElement>("#tw-item-window")?.dataset.targetUserId;
+  if (!userId?.trim() || (target !== undefined && target !== userId)) {
+    return undefined;
+  }
+  return Array.from(headers).every(header => header.dataset.userId === userId) ? userId : undefined;
 };
 
 const toItemCandidates = (data: EmbeddedItemBoxData, userId: string): ItemCandidate[] => {
@@ -150,13 +151,23 @@ const getEmbeddedItemBoxCandidates = (): ItemCandidate[] => {
     }
   }
 
-  return candidates.map((candidate, index) => ({ ...candidate, index }));
+  return candidates;
 };
 
-export const getAllItemCandidates = (): ItemCandidate[] => {
-  const domCandidates = getDomItemCandidates();
-
-  return domCandidates.length > 0 ? domCandidates : getEmbeddedItemBoxCandidates();
+export const getAllItemCandidates = (userId: string, ajaxCandidates: ItemCandidate[]) => {
+  let hasOtherTarget = false;
+  for (const load of [() => ajaxCandidates, getDomItemCandidates, getEmbeddedItemBoxCandidates]) {
+    const items = load();
+    const matches = items.filter(item => item.userId === userId);
+    if (matches.length) {
+      return { candidates: matches.slice(0, 80).map((candidate, index) => ({ ...candidate, index })) };
+    }
+    hasOtherTarget ||= items.length > 0;
+  }
+  return {
+    candidates: [],
+    error: hasOtherTarget ? "表示中の配信者と送信先が一致するアイテムがありません" : undefined
+  };
 };
 
 export const getLoggedInUserId = (): string | undefined => {

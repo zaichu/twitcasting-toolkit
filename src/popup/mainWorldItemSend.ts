@@ -23,6 +23,8 @@ export const runItemSendInMainWorld = async (
       const sendButtonTimeoutMs = 10000;
       const sendButtonPollMs = 100;
       const sendDelayMs = 300;
+      const resultTimeoutMs = 560;
+      const targetError = "配信者が変わったか、表示中の配信者を確認できません";
       const insufficientPointsMessage = "必要なポイントが不足しています。";
 
       type GiftItemWindow = Window & {
@@ -94,43 +96,54 @@ export const runItemSendInMainWorld = async (
           );
       };
 
-      const hasInsufficientPointsMessage = (): boolean => {
-        const notices = document.querySelectorAll<HTMLElement>("#tw-item-window-data, .tw-snackbar");
-        return Array.from(notices).some((element) =>
-          isVisibleElement(element) &&
-          (element.innerText ?? element.textContent)?.includes(insufficientPointsMessage)
-        );
+      const matchesBroadcaster = (): boolean => {
+        const content = document.querySelector<HTMLMetaElement>('meta[name="tc-page-variables"]')?.content;
+        try {
+          const headers = document.querySelectorAll<HTMLElement>(".tw-user-header[data-user-id]");
+          const userId = (content && JSON.parse(content)?.broadcaster_id) ?? headers[0]?.dataset.userId;
+          const target = document.querySelector<HTMLElement>("#tw-item-window")?.dataset.targetUserId;
+          return userId === sendRequest.userId &&
+            (target === undefined || target === userId) &&
+            Array.from(headers).every(header => header.dataset.userId === userId);
+        } catch {
+          return false;
+        }
       };
 
-      const waitForSendReadyState = async (): Promise<
-        | {
-            type: "send-button";
-            button: HTMLElement;
+      const getStopReason = (): string | undefined => {
+        if (!matchesBroadcaster()) {
+          return targetError;
+        }
+        const notices = document.querySelectorAll<HTMLElement>("#tw-item-window-data, .tw-snackbar, [role=alert]");
+        for (const notice of notices) {
+          if (!isVisibleElement(notice)) {
+            continue;
           }
-        | {
-            type: "insufficient-points";
+          const text = (notice.innerText ?? notice.textContent ?? "").trim();
+          if (/必要なポイントが不足しています(?:[。！!]|\s*$)/m.test(text)) {
+            return insufficientPointsMessage;
           }
-        | {
-            type: "timeout";
+          if (/(?:配信|ライブ)[がは]終了しました(?:[。！!]|\s*$)/m.test(text)) {
+            return "配信が終了しました。";
           }
-      > => {
+        }
+        return undefined;
+      };
+
+      const waitForSendButton = async (): Promise<HTMLElement | string> => {
         const startedAt = Date.now();
-
         while (Date.now() - startedAt <= sendButtonTimeoutMs) {
-          if (hasInsufficientPointsMessage()) {
-            return { type: "insufficient-points" };
+          const reason = getStopReason();
+          if (reason) {
+            return reason;
           }
-
           const button = getPointSendButton();
-
           if (button) {
-            return { type: "send-button", button };
+            return button;
           }
-
           await wait(sendButtonPollMs);
         }
-
-        return { type: "timeout" };
+        return "ポイント送信ボタンが表示されませんでした";
       };
 
       const matchesItemAnchor = (anchor: HTMLAnchorElement): boolean => {
@@ -180,79 +193,82 @@ export const runItemSendInMainWorld = async (
         const itemAnchor = Array.from(links).find(
           (link) => !isDisabledElement(link) && matchesItemAnchor(link)
         );
-        if (!itemAnchor || !prepareClick(itemAnchor, () => matchesItemAnchor(itemAnchor))) {
+        if (!itemAnchor || !prepareClick(itemAnchor, () => matchesItemAnchor(itemAnchor) && !getStopReason())) {
           return false;
         }
         itemAnchor.click();
         return true;
       };
 
+      const waitForResult = async (more: boolean): Promise<string | undefined> => {
+        const start = performance.now();
+        while (true) {
+          const reason = getStopReason();
+          if (reason) {
+            return reason;
+          }
+          const elapsed = performance.now() - start;
+          const form = document.getElementById("gift_form");
+          const closed = !form || form.hidden || getComputedStyle(form).display === "none";
+          if (elapsed >= resultTimeoutMs || (closed && (!more || elapsed >= sendDelayMs))) {
+            return undefined;
+          }
+          await wait(Math.min(50, Math.ceil(resultTimeoutMs - elapsed)));
+        }
+      };
+
       const sendSingleItem = async (attempt: number): Promise<string | undefined> => {
+        const reason = getStopReason();
+        if (reason) {
+          return reason;
+        }
         if (!openGiftWindow()) {
-          return "選択した送信先とアイテムに一致する送信画面を開けませんでした";
+          return getStopReason() ?? "選択した送信先とアイテムに一致する送信画面を開けませんでした";
         }
 
-        const sendReadyState = await waitForSendReadyState();
-
-        if (sendReadyState.type === "insufficient-points") {
-          return insufficientPointsMessage;
+        const button = await waitForSendButton();
+        if (typeof button === "string") {
+          return button;
         }
-
-        if (sendReadyState.type === "timeout") {
-          return "ポイント送信ボタンが表示されませんでした";
-        }
-
-        const { button } = sendReadyState;
         const canSend = () =>
+          isVisibleElement(button) &&
           matchesSendForm(button) &&
           !button.closest('[data-sendable="false"]') &&
-          !hasInsufficientPointsMessage();
+          !getStopReason();
         if (!prepareClick(button, canSend)) {
-          if (hasInsufficientPointsMessage()) {
-            return insufficientPointsMessage;
-          }
-          if (button.closest('[data-sendable="false"]')) {
-            return "現在このアイテムは送信できません";
-          }
-          return "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした";
+          return getStopReason() ?? (button.closest('[data-sendable="false"]')
+            ? "現在このアイテムは送信できません"
+            : "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした");
         }
-
         try {
           button.click();
         } catch {
           return `${attempt}回目の操作中にエラーが発生しました。送信ボタンが押された可能性があります`;
         }
-
         return undefined;
       };
 
-      // sendItem 側で clampItemSendCount 済みの値を前提とする。
       const sendAllItems = async (): Promise<ItemSendResult> => {
         const count = sendRequest.count;
         let sent = 0;
         let stoppedReason: string | undefined;
-
         while (sent < count) {
           try {
-            if (sent > 0) {
-              await wait(sendDelayMs);
-            }
             stoppedReason = await sendSingleItem(sent + 1);
-            if (stoppedReason !== undefined) {
+            if (stoppedReason) {
               break;
             }
             sent += 1;
+            stoppedReason = await waitForResult(sent < count);
+            if (stoppedReason) {
+              break;
+            }
           } catch {
-            stoppedReason = `${sent + 1}回目の送信準備中にエラーが発生しました`;
+            stoppedReason = "送信操作中にエラーが発生しました";
             break;
           }
         }
-
-        return {
-          requested: count,
-          sent,
-          stoppedReason
-        };
+        return { requested: count, sent, stoppedReason };
       };
 
       const page = window as GiftItemWindow;

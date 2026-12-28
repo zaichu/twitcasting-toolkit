@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { MAX_ITEM_SEND_COUNT } from "../../features/dom/domUtils";
 import {
   getNextItemCountFromInput,
@@ -17,6 +18,7 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
     itemSenderBusy: busy,
     itemCandidates,
     selectedItemIndex,
+    totalPoints,
     setSelectedItemIndex: onSelectItem,
     pointSummaryItems,
     displayPointRecovery,
@@ -31,6 +33,10 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
     loadItemCandidates,
     itemResult,
   } = itemSender;
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    resultRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [itemResult, busy]);
   const onNotificationChange = (enabled: boolean) =>
     void updatePointRecoveryNotificationEnabled(enabled);
   const onSendItem = () => void sendItem();
@@ -140,18 +146,17 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
 
       <div className="actions one">
         <button type="button" onClick={() => onSendItem()} disabled={itemDisabled}>
-          実行
+          {itemCount}回 実行{totalPoints !== undefined && `（${totalPoints}pt）`}
         </button>
       </div>
 
-      <p className="status">{itemCandidates.length} 件の候補を検出</p>
-
       {itemResult && (
-        <p className="status">
-          {itemResult.sent} / {itemResult.requested} 回実行
+        <p ref={resultRef} className={itemResult.stoppedReason ? "status error" : "status"} role="status">
+          {itemResult.sent} / {itemResult.requested} 回試行
           {itemResult.stoppedReason ? `。${itemResult.stoppedReason}` : ""}
         </p>
       )}
+      <p className="status">{itemCandidates.length} 件の候補を検出</p>
     </section>
   );
 };

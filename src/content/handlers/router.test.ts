@@ -13,6 +13,7 @@ import {
   listItemCandidates
 } from "../../features/itemSender/itemSender";
 import { handleMessage } from "./router";
+import { setBroadcasterMeta } from "../../features/itemSender/itemSenderTestHelpers";
 
 vi.mock("../../features/checkbox/checkboxTools", () => ({
   getCheckboxState: vi.fn(),
@@ -194,6 +195,23 @@ describe("content router", () => {
 
     resolveList(candidateResult);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(listResult));
+  });
+
+  it("残高の取得中に配信者が変わったら古い候補を popup に返さない", async () => {
+    setBroadcasterMeta("caster");
+    vi.mocked(listItemCandidates).mockResolvedValueOnce({
+      candidates: [{ index: 0, label: "コイン", userId: "caster", itemId: "coin" }]
+    });
+    vi.mocked(getPointStatus).mockImplementationOnce(async () => {
+      setBroadcasterMeta("other");
+      return aggregatedPointStatus;
+    });
+    const sendResponse = vi.fn();
+    handleMessage({ feature: "item-sender", type: "list" }, sender, sendResponse);
+
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    expect(sendResponse).toHaveBeenCalledWith({ candidates: [], error: expect.stringMatching(/配信者/) });
+    document.head.innerHTML = "";
   });
 
   it("item-sender:list が失敗しても空で応答する", async () => {

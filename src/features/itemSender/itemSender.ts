@@ -63,13 +63,7 @@ export const getAccountPointStatus = async (
   );
 };
 
-const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
-  const userId = getTargetUserId();
-
-  if (!userId) {
-    return { candidates: [] };
-  }
-
+const getAjaxItemListCandidates = async (userId: string): Promise<AjaxItemListResult> => {
   const params = new URLSearchParams();
   params.set("c", "sendgift");
   params.set("tuser", userId);
@@ -95,10 +89,7 @@ const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
       }
 
       return {
-        candidates: getDomItemCandidates(parsedDocument).map((candidate, index) => ({
-          ...candidate,
-          index
-        })),
+        candidates: getDomItemCandidates(parsedDocument),
         pointStatus
       };
     }
@@ -108,14 +99,19 @@ const getAjaxItemListCandidates = async (): Promise<AjaxItemListResult> => {
 export const listItemCandidates = async (): Promise<{
   candidates: ItemCandidate[];
   ajaxPointStatus?: PointStatus;
+  error?: string;
 }> => {
-  const ajaxResult = await getAjaxItemListCandidates();
-  const candidates = (
-    ajaxResult.candidates.length > 0 ? ajaxResult.candidates : getAllItemCandidates()
-  ).slice(0, 80);
+  const userId = getTargetUserId();
+  if (!userId) {
+    return { candidates: [], error: "表示中の配信者を確認できません" };
+  }
+  const ajaxResult = await getAjaxItemListCandidates(userId);
+  if (getTargetUserId() !== userId) {
+    return { candidates: [], error: "配信者が変わったため、一覧を再取得してください" };
+  }
 
   return {
-    candidates,
+    ...getAllItemCandidates(userId, ajaxResult.candidates),
     ajaxPointStatus: ajaxResult.pointStatus
   };
 };

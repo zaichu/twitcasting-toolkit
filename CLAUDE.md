@@ -29,7 +29,7 @@
 - content script は機能別ルーターとして扱い、機能追加時は message type を明確に分ける
 - 設定は `chrome.storage.sync` に保存する
 - TwitCasting 外への host permission 追加は禁止。必要な場合は理由を README と security rule に残す
-- アイテム送信など取り消しにくい操作は、回数上限・実行前確認・遅延を必ず入れる
+- アイテム送信は回数上限とクリック間隔を守り、実行ボタンに回数と算出できる場合の合計ポイントを表示する。確認画面は追加しない
 
 ## コマンド
 
