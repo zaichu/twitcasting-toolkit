@@ -165,13 +165,28 @@ describe("popup 表示の characterization", () => {
     expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
   });
 
+  it.each(["取得に失敗", "時間切れ"])("一覧に%sの理由を表示し、再試行で候補に戻る", async (fetchError) => {
+    setupPopup({ listResult: { candidates: [], fetchError } });
+    render(<App />);
+    const list = within(screen.getByRole("listbox"));
+    await list.findByText(fetchError);
+    expect(screen.queryByText(/0 件の候補/)).toBeNull();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
+
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_A, CANDIDATE_B] });
+    fireEvent.click(list.getByRole("button", { name: "再試行" }));
+    expect(await list.findAllByRole("option")).toHaveLength(2);
+    expect(screen.queryByText(fetchError)).toBeNull();
+  });
+
   it("2b. 候補取得が失敗応答のときエラー表示し再試行できる", async () => {
     setupPopup({
       listResult: { candidates: [], error: "一覧の取得に失敗しました" }
     });
     render(<App />);
 
-    expect(await screen.findByText(/アイテム候補の取得に失敗しました/)).toBeInTheDocument();
+    expect(await within(screen.getByRole("listbox")).findByText(/取得に失敗/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 件の候補/)).toBeNull();
     expect(screen.getByRole("button", { name: "再試行" })).toBeEnabled();
     expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
   });
@@ -775,6 +790,8 @@ describe("popup 表示の characterization", () => {
     fireEvent.click(screen.getByRole("button", { name: /実行/ }));
     await screen.findByRole("button", { name: "再試行" });
     expect(screen.getByText(/send failed/)).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText(/取得に失敗/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 件の候補/)).toBeNull();
   });
 
   it("ツール切り替え時の候補取得が遅れて失敗しても送信例外と最新の候補を保つ", async () => {

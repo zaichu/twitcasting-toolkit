@@ -32,7 +32,7 @@ select {
 }
 
 @media (320px <= width < 390px) {
-  .popup-shell:has(.item-picker) {
+  .popup-shell {
     width: 100%;
   }
 }
@@ -430,12 +430,6 @@ input:disabled {
   background: #ffffff;
   color: #607078;
   font-size: 13px;
-}
-
-.empty-list span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .retry-button {

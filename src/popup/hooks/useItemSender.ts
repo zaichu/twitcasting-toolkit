@@ -55,6 +55,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const sendInProgress = useRef(false);
   const itemSenderBusy = loadingCandidates || sending;
   const [itemCandidates, setItemCandidates] = useState<ItemCandidate[]>([]);
+  const [candidateError, setCandidateError] = useState<string>();
   // 初回だけ先頭を選ぶ。再取得で選択が外れた後は null のまま選び直しを待つ。
   const [selectedItem, setSelectedItem] = useState<ItemCandidate | null>();
   const [pointStatus, setPointStatus] = useState<ViewerPoints>();
@@ -68,8 +69,9 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     setPointStatus((current) => applySnapshot(current, snapshot));
   }), []);
 
-  const clearItemState = () => {
+  const clearItemState = (error?: string) => {
     setItemCandidates([]);
+    setCandidateError(error);
     setSelectedItem(null);
     setItemCount(1);
     setPointStatus(undefined);
@@ -102,9 +104,11 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
         return;
       }
       if (result.error !== undefined) {
-        throw new Error(result.error);
+        clearItemState(result.error);
+        return;
       }
       setItemCandidates(result.candidates);
+      setCandidateError(result.fetchError);
       setPointStatus(applySnapshot(
         { ...result.pointStatus, viewerId: result.viewerId, observedAt: result.observedAt },
         latestSnapshot.current
@@ -120,13 +124,10 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
           candidate.userId === current.userId && candidate.itemId === current.itemId
         ) ?? null;
       });
-    } catch (error) {
-      if (loadId !== latestLoad.current) {
-        return;
+    } catch {
+      if (loadId === latestLoad.current) {
+        clearItemState("候補の取得に失敗しました");
       }
-      clearItemState();
-      const message = `アイテム候補の取得に失敗しました。${error instanceof Error ? error.message : String(error)}`;
-      setError(options?.resetResult === false ? (previous) => previous ?? message : message);
     } finally {
       if (loadId === latestLoad.current) {
         setLoadingCandidates(false);
@@ -194,6 +195,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   return {
     itemSenderBusy,
     itemCandidates,
+    candidateError,
     selectedItemIndex: selectedItem?.index,
     totalPoints: selectedItem?.point === undefined ? undefined : selectedItem.point * itemCount,
     setSelectedItemIndex,
