@@ -55,6 +55,22 @@ describe("parsePointRecoveryFromText", () => {
   it("回復文言が無ければ undefined", () => {
     expect(parsePointRecoveryFromText("利用可能ポイント 1,200 pt")).toBeUndefined();
   });
+
+  it.each([
+    "無料コインは時間とともに回復します",
+    "あと3人",
+    "あと3人 無料コインは時間とともに回復します",
+    "あと5分で終了。100ptに回復しました",
+    "あと5分で終了\n100ptに回復しました",
+    "あと5分で終了" + "別の案内".repeat(12) + "100ptに回復しました"
+  ])("残り時間とは関係のない「%s」は回復待ちとみなさない", (text) => {
+    expect(parsePointRecoveryFromText(text)).toBeUndefined();
+  });
+
+  it.each(["あと数分で100ptに回復", "あと数分で100pt\u2009に回復"])(
+    "時間が読めない「%s」は判定を保留する",
+    (text) => expect(parsePointRecoveryFromText(text)).toBeNull()
+  );
 });
 
 describe("extractPointRecoveryRemainingText", () => {

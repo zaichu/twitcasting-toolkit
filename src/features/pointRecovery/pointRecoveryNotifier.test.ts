@@ -75,6 +75,14 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
     expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
   });
 
+  it("改行で分かれた別の案内を回復待ちの表示とつなげない", () => {
+    const html = "<p>利用可能ポイント 100 pt</p><p>あと5分で終了</p>\n<p>100ptに回復しました</p>";
+    expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toMatchObject({
+      availablePoints: 100,
+      hasPendingRecovery: false
+    });
+  });
+
   it("回復表示が読めないときは残高があっても観測を見送る", () => {
     const html = "<p>利用可能ポイント 20 pt</p><p>あと数分で100ptに回復</p>";
     expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();

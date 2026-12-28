@@ -49,7 +49,7 @@ export const stripHtmlToText = (html: string): string => {
       const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
       return code <= 0x10ffff && /\s/.test(String.fromCodePoint(code)) ? " " : entity;
     })
-    .replace(/\s+/g, " ")
+    .replace(/[^\S\r\n]+/g, " ")
     .trim();
 };
 

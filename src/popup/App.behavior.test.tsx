@@ -317,6 +317,28 @@ describe("popup 表示の characterization", () => {
     expect(chromeMock.storage.onChanged.removeListener).toHaveBeenCalledWith(listener);
   });
 
+  it("満タンのページに人数と回復の説明があっても残高と最大回数を更新する", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer1", observedAt: 1000, candidates: [CANDIDATE_A],
+        pointStatus: {
+          availablePoints: 20,
+          pointRecovery: { remainingText: "あと5分で", recoveredPoints: 100 }
+        }
+      }
+    });
+    render(<App />);
+    await screen.findByLabelText("ポイント回復予定");
+    const html = "<p>利用可能ポイント 100 pt</p><p>あと3人</p><p>無料コインは時間とともに回復します</p>";
+    const newValue = parsePointRecoverySnapshotFromHtml(html, "viewer1", 2000);
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    act(() => listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local"));
+    expect(screen.getByLabelText("ポイント情報")).toHaveTextContent(/100 pt/);
+    expect(screen.queryByLabelText("ポイント回復予定")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    expect(screen.getByRole("spinbutton")).toHaveValue(2);
+  });
+
   it("所有ポイントだけのページでも回復分を利用可能ポイントに反映して最大回数を更新する", async () => {
     setupPopup({
       listResult: {

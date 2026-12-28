@@ -133,10 +133,11 @@ describe("background: 無料コイン回復バッジ", () => {
     }
     expect(chromeMock.notifications.create).not.toHaveBeenCalled();
     expect(chromeMock.action.setBadgeText).not.toHaveBeenCalled();
-    html = "<p>利用可能ポイント 100 pt</p>";
+    html = "<p>利用可能ポイント 100 pt</p><p>あと3人</p><p>無料コインは時間とともに回復します</p>";
     await check();
     await check();
     expect(chromeMock.notifications.create).toHaveBeenCalledTimes(1);
+    expect(stored).toMatchObject({ [POINT_RECOVERY_SNAPSHOT_KEY]: currentSnapshot });
   });
 
   it("待ち表示が消えても残高が同じなら待ちを維持し、増えてから通知する", async () => {
