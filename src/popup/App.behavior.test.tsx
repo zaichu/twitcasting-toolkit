@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import { POINT_RECOVERY_SNAPSHOT_KEY, SETTINGS_KEY, type ExtensionSettings } from "../extensionTypes";
 import { parsePointRecoverySnapshotFromHtml } from "../features/pointRecovery/pointRecoveryNotifier";
@@ -666,7 +667,7 @@ describe("popup 表示の characterization", () => {
     expect(screen.getByRole("button", { name: /3回.*実行/ })).not.toHaveTextContent(/pt/);
   });
 
-  it("7c. 購入不可のとき「最大」ボタンは無効", async () => {
+  it("1回分の残高がなければ最大も実行も無効", async () => {
     setupPopup({
       listResult: {
         candidates: [CANDIDATE_A],
@@ -677,36 +678,131 @@ describe("popup 表示の characterization", () => {
 
     await screen.findByRole("option", { name: /お茶/ });
     expect(screen.getByRole("button", { name: "最大" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
   });
 
-  it("7d. 回数欄へのキー入力でクランプされクラッシュしない", async () => {
+  const setupCountInput = async (availablePoints?: number) => {
+    const user = userEvent.setup();
+    setupPopup({ listResult: { candidates: [CANDIDATE_A], pointStatus: { availablePoints } } });
+    render(<App />);
+    await screen.findByRole("option");
+    const input = screen.getByRole("spinbutton");
+    const executeCount = async (count: number) => {
+      expect(input).toHaveValue(count);
+      const execute = screen.getByRole("button", { name: /実行/ });
+      expect(execute).toHaveTextContent(new RegExp(`^${count}回.*${count * CANDIDATE_A.point}pt`));
+      await user.click(execute);
+      expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(1);
+      expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+        expect.objectContaining({ args: [expect.objectContaining({ count })] })
+      );
+    };
+    return { user, input, executeCount };
+  };
+
+  it("Backspace で空欄にすると実行できず、続けて 2 を打てば 2 回だけ要求する", async () => {
+    const { user, input, executeCount } = await setupCountInput();
+    await user.click(input);
+    await user.keyboard("{Backspace}");
+    expect(input).toHaveValue(null);
+    expect(screen.getByRole("button", { name: /実行/ })).toBeDisabled();
+    await user.keyboard("2");
+    await executeCount(2);
+  });
+
+  it("空欄のまま実行をクリックしても、フォーカスが外れて戻った 1 回を送信しない", async () => {
+    const { user, input } = await setupCountInput();
+    await user.clear(input);
+    await user.click(screen.getByRole("button", { name: /実行/ }));
+    expect(input).toHaveValue(1);
+    expect(chromeMock.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it("空欄のまま回数欄を離れると 1 回に戻る", async () => {
+    const { user, input } = await setupCountInput();
+    await user.type(input, "5");
+    await user.clear(input);
+    await user.tab();
+    expect(input).toHaveValue(1);
+    expect(screen.getByRole("button", { name: /1回.*50pt/ })).toBeEnabled();
+  });
+
+  it.each([
+    ["2.99", 2],
+    ["02", 2],
+    ["-12", 1]
+  ] as const)("%s の入力途中に補正した数字へ次の桁を連結しない", async (value, count) => {
+    const { user, input, executeCount } = await setupCountInput();
+    await user.clear(input);
+    await user.keyboard(value);
+    await user.tab();
+    await executeCount(count);
+  });
+
+  it("最大を選んでから高い品に替えると、新しい上限まで下げて送る", async () => {
     setupPopup({
       listResult: {
-        candidates: [CANDIDATE_A],
+        candidates: [{ ...CANDIDATE_A, point: 10 }, CANDIDATE_B],
+        pointStatus: { availablePoints: 150 }
+      }
+    });
+    render(<App />);
+    const cake = await screen.findByRole("option", { name: /ケーキ/ });
+    const input = screen.getByRole("spinbutton");
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    expect(input).toHaveValue(15);
+    fireEvent.click(cake);
+    expect(input).toHaveValue(1);
+    const execute = screen.getByRole("button", { name: /1回.*100pt/ });
+    fireEvent.click(execute);
+    await waitFor(() => expect(execute).toBeEnabled());
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", count: 1 }] })
+    );
+    fireEvent.click(screen.getByRole("option", { name: /お茶/ }));
+    expect(input).toHaveValue(1);
+  });
+
+  it("残高が減ったら回数と合計を下げ、残高が戻っても回数を増やさない", async () => {
+    setupPopup({
+      listResult: {
+        viewerId: "viewer", observedAt: 1, candidates: [CANDIDATE_A],
         pointStatus: { availablePoints: 340 }
       }
     });
     render(<App />);
+    await screen.findByRole("option");
+    fireEvent.click(screen.getByRole("button", { name: "最大" }));
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveValue(6);
+    const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
+    const update = (observedAt: number, availablePoints: number) => {
+      const newValue = { userId: "viewer", observedAt, availablePoints, hasPendingRecovery: false };
+      act(() => listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local"));
+    };
+    update(2, 120);
+    expect(input).toHaveValue(2);
+    const execute = screen.getByRole("button", { name: /2回.*100pt/ });
+    update(3, 340);
+    expect(input).toHaveValue(2);
+    fireEvent.click(execute);
+    await waitFor(() => expect(execute).toBeEnabled());
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [expect.objectContaining({ count: 2 })] })
+    );
+  });
 
-    expect(await screen.findByText("1 件の候補を検出")).toBeInTheDocument();
-    const input = screen.getByLabelText("回数") as HTMLInputElement;
-    expect(input.value).toBe("1");
-
-    // 範囲内の値はそのまま反映される
-    fireEvent.change(input, { target: { value: "5" } });
-    expect(input.value).toBe("5");
-
-    // 上限超過は 20 にクランプされる
-    fireEvent.change(input, { target: { value: "99" } });
-    expect(input.value).toBe("20");
-
-    // 空文字では直前の値が維持される
-    fireEvent.change(input, { target: { value: "" } });
-    expect(input.value).toBe("20");
-
-    // 非数値では直前の値が維持される
-    fireEvent.change(input, { target: { value: "abc" } });
-    expect(input.value).toBe("20");
+  it.each([
+    ["0", 340, 1],
+    ["-3", 340, 1],
+    ["2.9", 340, 2],
+    ["99", 340, 6],
+    ["99", undefined, 20]
+  ] as const)("貼り付け %s・残高 %s の表示と送信回数をそろえる", async (value, availablePoints, count) => {
+    const { user, input, executeCount } = await setupCountInput(availablePoints);
+    await user.clear(input);
+    await user.paste(value);
+    await executeCount(count);
   });
 
   it("8. 送信実行後ポイント情報が再取得され送信結果メッセージが消えない", async () => {

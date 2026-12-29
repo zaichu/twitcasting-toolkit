@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { MAX_ITEM_SEND_COUNT } from "../../features/dom/domUtils";
 import {
   getNextItemCountFromInput,
   type ActiveTab,
@@ -26,6 +25,8 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
     pointRecoveryNotificationEnabled,
     updatePointRecoveryNotificationEnabled,
     itemCount,
+    countLimit,
+    sendCount,
     setItemCount,
     maxItemCount,
     maxItemCountDisabled,
@@ -121,12 +122,14 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
             id="item-count-input"
             type="number"
             min={1}
-            max={MAX_ITEM_SEND_COUNT}
+            max={countLimit}
             value={itemCount}
+            onBlur={() => setItemCount(sendCount || 1)}
             onChange={(event) => {
               const value = event.currentTarget.value;
+              const inputType = event.nativeEvent instanceof InputEvent ? event.nativeEvent.inputType : undefined;
               setItemCount((currentCount) =>
-                getNextItemCountFromInput(value, currentCount)
+                getNextItemCountFromInput(value, currentCount, inputType)
               );
             }}
           />
@@ -146,8 +149,14 @@ export const ItemSenderPanel = ({ tab, settingsReady, itemSender }: ItemSenderPa
       </div>
 
       <div className="actions one">
-        <button type="button" onClick={() => onSendItem()} disabled={itemDisabled}>
-          {itemCount}回 実行{totalPoints !== undefined && `（${totalPoints}pt）`}
+        {/* 無効な間に押し始めたクリックが blur 後に有効になったボタンへ届くのを防ぐ。 */}
+        <button
+          key={itemCount === sendCount ? "ready" : "editing"}
+          type="button"
+          onClick={() => onSendItem()}
+          disabled={itemDisabled}
+        >
+          {sendCount}回 実行{totalPoints !== undefined && `（${totalPoints}pt）`}
         </button>
       </div>
 

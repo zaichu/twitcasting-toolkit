@@ -4,7 +4,7 @@ import type {
   PointStatus
 } from "../extensionTypes";
 
-import { MAX_ITEM_SEND_COUNT } from "../features/dom/domUtils";
+import { clampItemSendCount, MAX_ITEM_SEND_COUNT } from "../features/dom/domUtils";
 
 export type ActiveTab = {
   id: number;
@@ -37,12 +37,18 @@ export const getMaxItemCountFromPoints = (
 
   const maxCount = Math.floor(availablePoints / point);
 
-  return maxCount > 0 ? Math.min(maxCount, MAX_ITEM_SEND_COUNT) : undefined;
+  return Math.max(0, Math.min(maxCount, MAX_ITEM_SEND_COUNT));
 };
 
-export const getNextItemCountFromInput = (value: string, currentCount: number): number => {
+export const normalizeItemCount = (count: number) => clampItemSendCount(Math.trunc(count));
+
+export const getNextItemCountFromInput = (
+  value: string,
+  currentCount: number | "",
+  inputType?: string
+): number | "" => {
   if (value === "") {
-    return currentCount;
+    return "";
   }
 
   const parsed = Number(value);
@@ -51,7 +57,7 @@ export const getNextItemCountFromInput = (value: string, currentCount: number): 
     return currentCount;
   }
 
-  return Math.max(1, Math.min(Math.trunc(parsed), MAX_ITEM_SEND_COUNT));
+  return inputType === "insertText" ? parsed : normalizeItemCount(parsed);
 };
 
 export type PointSummaryItem = {

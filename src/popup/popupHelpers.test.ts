@@ -14,10 +14,9 @@ describe("popup item sender helpers", () => {
     expect(getMaxItemCountFromPoints(340, undefined)).toBeUndefined();
   });
 
-  it("ポイント不足・不正な単価では最大送信回数を算出しない", () => {
-    // 1回分にも満たない・単価が0以下は送信不可のため undefined
-    expect(getMaxItemCountFromPoints(10, 50)).toBeUndefined();
-    expect(getMaxItemCountFromPoints(0, 50)).toBeUndefined();
+  it("1回分に満たない残高と単価不明を区別する", () => {
+    expect(getMaxItemCountFromPoints(10, 50)).toBe(0);
+    expect(getMaxItemCountFromPoints(0, 50)).toBe(0);
     expect(getMaxItemCountFromPoints(340, 0)).toBeUndefined();
     expect(getMaxItemCountFromPoints(340, -10)).toBeUndefined();
   });
@@ -26,7 +25,7 @@ describe("popup item sender helpers", () => {
     expect(getNextItemCountFromInput("6", 1)).toBe(6);
     expect(getNextItemCountFromInput("25", 1)).toBe(20);
     expect(getNextItemCountFromInput("0", 6)).toBe(1);
-    expect(getNextItemCountFromInput("", 6)).toBe(6);
+    expect(getNextItemCountFromInput("", 6)).toBe("");
     expect(getNextItemCountFromInput("abc", 6)).toBe(6);
   });
 
