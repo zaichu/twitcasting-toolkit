@@ -110,7 +110,11 @@ export const runItemSendInMainWorld = async (
         }
       };
 
+      let cancelled = false;
       const getStopReason = (): string | undefined => {
+        if (cancelled) {
+          return "送信を中止しました。直前のアイテムは送信済みの可能性があります";
+        }
         if (!matchesBroadcaster()) {
           return targetError;
         }
@@ -200,6 +204,23 @@ export const runItemSendInMainWorld = async (
         return true;
       };
 
+      const onCancel = (event: Event) => {
+        const target = event.target;
+        if (!event.isTrusted || !(target instanceof Element)) return;
+        if (event.type === "click") {
+          const control = target.closest("button, a, input, [role=button]");
+          if (!control) return;
+          const label = control.getAttribute("aria-label") ?? control.getAttribute("title") ??
+            (control instanceof HTMLInputElement ? control.value : control.textContent);
+          if (!/^(閉じる|中止|キャンセル)$/.test(label?.trim() ?? "")) return;
+        } else if (!(target instanceof HTMLDialogElement)) {
+          return;
+        }
+        const scope = target.closest("#gift_form, .tw-item-send-post, dialog, [role=dialog]");
+        const button = scope?.querySelector<HTMLElement>("#messagelink");
+        if (button && matchesSendForm(button)) cancelled = true;
+      };
+
       type ClickedButton = { button: HTMLElement; wasDisabled: boolean };
 
       const waitForResult = async (
@@ -207,14 +228,19 @@ export const runItemSendInMainWorld = async (
         attempt: number
       ): Promise<string | undefined> => {
         const start = performance.now();
+        const sendWindow = button.closest(".tw-item-send-post, dialog, [role=dialog], #tw-item-window-data");
         let wake: () => void;
         const observer = new MutationObserver(() => wake());
-        try {
+        const observeButton = () => {
+          observer.disconnect();
           observer.observe(button, { attributeFilter: ["aria-disabled", "disabled"] });
           // フォームごとの差し替えも拾い、配信ページ全体の更新は監視しない。
           for (let parent = button.parentNode; parent; parent = parent.parentNode) {
             observer.observe(parent, { childList: true });
           }
+        };
+        try {
+          observeButton();
           while (true) {
             const reason = getStopReason();
             if (reason) {
@@ -222,11 +248,22 @@ export const runItemSendInMainWorld = async (
             }
             const elapsed = performance.now() - start;
             if (!button.isConnected) {
+              const next = document.querySelector<HTMLElement>("#gift_form #messagelink");
+              if (next && !matchesSendForm(next)) {
+                return "送信先またはアイテムが変更されました";
+              }
+              if (next && isDisabledElement(next)) {
+                button = next;
+                observeButton();
+              }
+            }
+            // 同じ画面での再有効化は失敗。画面ごと新しくなった場合は次の送信の準備完了。
+            if (button.isConnected && isDisabledElement(button)) {
+              wasDisabled = true;
+            } else if (!button.isConnected || (sendWindow && !sendWindow.isConnected)) {
               if (attempt === sendRequest.count || elapsed >= sendDelayMs) {
                 return undefined;
               }
-            } else if (isDisabledElement(button)) {
-              wasDisabled = true;
             } else if (wasDisabled) {
               return `${attempt}回目の通信に失敗しました`;
             }
@@ -315,9 +352,13 @@ export const runItemSendInMainWorld = async (
       }
 
       page.twitCastingToolkitSending = true;
+      document.addEventListener("click", onCancel, true);
+      document.addEventListener("cancel", onCancel, true);
       try {
         return await sendAllItems();
       } finally {
+        document.removeEventListener("click", onCancel, true);
+        document.removeEventListener("cancel", onCancel, true);
         delete page.twitCastingToolkitSending;
       }
     }

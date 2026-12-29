@@ -834,6 +834,26 @@ describe("popup 表示の characterization", () => {
     expect(screen.getByText(/1 \/ 1 .*試行/)).toBeInTheDocument();
   });
 
+  it.each(["通信失敗", "中止"])("チェックに切り替えた間の%sと試行回数が戻った後も残る", async (stoppedReason) => {
+    setupPopup({
+      listResult: { candidates: [CANDIDATE_A] },
+      executeScriptResult: { requested: 3, sent: 2, stoppedReason }
+    });
+    render(<App />);
+
+    await screen.findByRole("option");
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: /実行/ }));
+    fireEvent.click(screen.getByRole("button", { name: "チェック" }));
+    await waitFor(() => expect(chromeMock.tabs.sendMessage).toHaveBeenCalledTimes(3));
+    chromeMock.tabs.sendMessage.mockResolvedValueOnce({ candidates: [CANDIDATE_A, CANDIDATE_B] });
+    fireEvent.click(screen.getByRole("button", { name: "アイテム" }));
+    await screen.findByRole("option", { name: /ケーキ/ });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/2\s*\/\s*3/);
+    expect(screen.getByRole("status")).toHaveTextContent(stoppedReason);
+  });
+
   it("送信中にツールを切り替えて候補取得が終わっても再実行できない", async () => {
     setupPopup({ listResult: { candidates: [CANDIDATE_A] } });
     let finish!: () => void;
