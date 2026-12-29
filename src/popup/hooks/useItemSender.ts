@@ -78,10 +78,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     setPointStatus(undefined);
   };
 
-  const loadItemCandidates = async (
-    targetTab?: ActiveTab,
-    options?: { resetResult?: boolean }
-  ) => {
+  const loadItemCandidates = async (targetTab?: ActiveTab) => {
     const currentTab = targetTab ?? tab;
 
     if (!currentTab) {
@@ -90,11 +87,6 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
 
     const loadId = ++latestLoad.current;
     setLoadingCandidates(true);
-
-    if (options?.resetResult !== false) {
-      setError(undefined);
-      setItemResult(undefined);
-    }
 
     try {
       const result = await sendToTab(currentTab.id, {
@@ -191,7 +183,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     }
 
     // 送信で消費したポイント状態を反映し、background の回復検知にも同期する。
-    await loadItemCandidates(tab, { resetResult: false });
+    await loadItemCandidates(tab);
   };
 
   const pointSummaryItems = getPointSummaryItems(pointStatus, selectedItem?.point);

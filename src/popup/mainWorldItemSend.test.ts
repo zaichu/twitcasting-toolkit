@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { runItemSendInMainWorld } from "./mainWorldItemSend";
 import type { ItemSendRequest } from "../extensionTypes";
 import { setBroadcasterMeta } from "../features/itemSender/itemSenderTestHelpers";
@@ -208,6 +208,113 @@ describe("runItemSendInMainWorld", () => {
     const result = await runRepeatedSend();
     expect(opened).toHaveLength(1);
     expect(result.stoppedReason).toMatch(/通信/);
+  });
+
+  it.each([
+    ["ボタン", 2, 140],
+    ["フォーム", 2, 100],
+    ["ボタン", 1, 700],
+    ["ボタン", 2, null],
+    ["フォーム", 2, null]
+  ] as const)("%sを差し替えても%d回指定の最初の応答を待つ（再有効化 %s ms）", async (part, count, delay) => {
+    vi.useFakeTimers();
+    const { opened, clicked } = setupSendPage((button) => {
+      const element = part === "フォーム" ? button.form : button;
+      assert(element);
+      setTimeout(() => element.replaceWith(element.cloneNode(true)), 100);
+      if (delay !== null) {
+        setTimeout(() => document.getElementById("messagelink")?.setAttribute("aria-disabled", "false"), delay);
+      }
+    });
+
+    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count });
+    await vi.runAllTimersAsync();
+    const result = await pending;
+
+    expect(opened).toHaveLength(1);
+    expect(clicked).toHaveLength(1);
+    expect(result.sent).toBe(1);
+    expect(result.stoppedReason).toMatch(delay === null ? /送信済み/ : /通信/);
+    if (delay === null) expect(performance.now()).toBe(10_000);
+  });
+
+  it("応答待ちにボタンを作り直しても9秒後の成功を待って指定回数だけ送る", async () => {
+    const { clicked } = setupSendPage((button) => {
+      const form = button.form;
+      assert(form);
+      setTimeout(() => button.replaceWith(button.cloneNode(true)), 30);
+      setTimeout(() => form.remove(), 9000);
+    });
+
+    const result = await runRepeatedSend();
+    expect(clicked).toEqual([0, 9000]);
+    expect(result.stoppedReason).toBeUndefined();
+  });
+
+  it.each(["画面", "フォーム", "ボタン", "一時的に無効な画面"])("成功時に%sを作り直しても次の送信を止めない", async (part) => {
+    const { clicked } = setupSendPage((button) => {
+      const box = document.createElement("div");
+      box.className = "tw-item-send-post";
+      const form = button.form;
+      assert(form);
+      form.replaceWith(box);
+      box.append(form);
+      const element = part === "ボタン" ? button : part === "フォーム" ? form : box;
+      const replacement = element.cloneNode(true) as HTMLElement;
+      const next = part === "ボタン" ? replacement : replacement.querySelector("#messagelink");
+      assert(next);
+      if (part === "一時的に無効な画面") {
+        setTimeout(() => next.setAttribute("aria-disabled", "false"), 450);
+      } else {
+        next.setAttribute("aria-disabled", "false");
+      }
+      setTimeout(() => element.replaceWith(replacement), 80);
+    });
+
+    const result = await runRepeatedSend(3);
+    expect(clicked).toEqual(part === "一時的に無効な画面" ? [0, 450, 900] : [0, 300, 600]);
+    expect(result.stoppedReason).toBeUndefined();
+  });
+
+  it("新しく開いた送信画面のボタンが一時的に無効なら有効になるまで待つ", async () => {
+    const clicks = vi.fn();
+    vi.stubGlobal("giftItem", () => {
+      const { button } = placeSendButton();
+      button.disabled = true;
+      setTimeout(() => { button.disabled = false; }, 400);
+      button.addEventListener("click", clicks);
+    });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend(3);
+    expect(clicks).toHaveBeenCalledTimes(3);
+    expect(result.stoppedReason).toBeUndefined();
+  });
+
+  it.each(["閉じる", "中止", "キャンセル", "画面外"])("%sの操作は送信画面内だけで中止として扱う", async (label) => {
+    const listeners = vi.spyOn(document, "addEventListener");
+    const { clicked } = setupSendPage((button, attempt) => {
+      const form = button.form;
+      assert(form);
+      if (attempt !== 2) return form.remove();
+      const close = document.createElement("button");
+      close.setAttribute("aria-label", label === "画面外" ? "閉じる" : label);
+      (label === "画面外" ? document.body : form).append(close);
+      setTimeout(() => {
+        // jsdom の click() では利用者由来のイベントを作れない。
+        const listener = listeners.mock.calls.find(([type]) => type === "click")?.[1];
+        if (typeof listener === "function") {
+          listener.call(document, { type: "click", target: close, isTrusted: true } as unknown as MouseEvent);
+        }
+        form.remove();
+      }, 120);
+    });
+
+    const result = await runRepeatedSend(3);
+    expect(clicked).toHaveLength(label === "画面外" ? 3 : 2);
+    expect(result.sent).toBe(clicked.length);
+    if (label === "画面外") expect(result.stoppedReason).toBeUndefined();
+    else expect(result.stoppedReason).toMatch(/送信を中止/);
   });
 
   it.each([1, 2, 3])("%i回目で同じボタンが再び有効になったら通信失敗で止まる", async (attempt) => {
