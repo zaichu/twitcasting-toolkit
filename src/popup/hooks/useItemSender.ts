@@ -8,10 +8,11 @@ import type {
 import { savePointRecoveryNotificationEnabled, watchPointRecoverySnapshot } from "../../storage";
 import { sendToTab } from "../popupChrome";
 import { runItemSendInMainWorld } from "../mainWorldItemSend";
-import { clampItemSendCount } from "../../features/dom/domUtils";
+import { MAX_ITEM_SEND_COUNT } from "../../features/dom/domUtils";
 import {
   getMaxItemCountFromPoints,
   getPointSummaryItems,
+  normalizeItemCount,
   type ActiveTab
 } from "../popupHelpers";
 
@@ -60,7 +61,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
   const [selectedItem, setSelectedItem] = useState<ItemCandidate | null>();
   const [pointStatus, setPointStatus] = useState<ViewerPoints>();
   const latestSnapshot = useRef<PointRecoverySnapshot | undefined>(undefined);
-  const [itemCount, setItemCount] = useState(1);
+  const [itemCount, setItemCount] = useState<number | "">(1);
   const [itemResult, setItemResult] = useState<ItemSendResult>();
   const [pointRecoveryNotificationEnabled, setPointRecoveryNotificationEnabled] = useState(true);
 
@@ -154,8 +155,16 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     setSelectedItem(itemCandidates.find((candidate) => candidate.index === index) ?? null);
   };
 
+  const maxItemCount = getMaxItemCountFromPoints(pointStatus?.availablePoints, selectedItem?.point);
+  const countLimit = Math.max(1, maxItemCount ?? MAX_ITEM_SEND_COUNT);
+  if (itemCount !== "" && itemCount > countLimit) {
+    setItemCount(countLimit);
+  }
+
+  const sendCount = itemCount === "" ? 0 : Math.min(normalizeItemCount(itemCount), countLimit);
   const itemDisabled =
-    !tab || itemSenderBusy || !selectedItem || !selectedItem.userId?.trim() || !selectedItem.itemId?.trim();
+    !tab || itemSenderBusy || !selectedItem || !selectedItem.userId?.trim() || !selectedItem.itemId?.trim() ||
+    itemCount !== sendCount || maxItemCount === 0;
 
   const sendItem = async () => {
     if (itemDisabled || sendInProgress.current) {
@@ -171,9 +180,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
       const result = await runItemSendInMainWorld(tab.id, {
         userId: selectedItem.userId,
         itemId: selectedItem.itemId,
-        // MAIN world の func 内では外部モジュールを参照できないため、
-        // popup スコープ (MAIN world ではない) で事前にクランプして渡す。
-        count: clampItemSendCount(itemCount)
+        count: sendCount
       });
       setItemResult(result);
     } catch (error) {
@@ -187,22 +194,23 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
     await loadItemCandidates(tab, { resetResult: false });
   };
 
-  const maxItemCount = getMaxItemCountFromPoints(pointStatus?.availablePoints, selectedItem?.point);
   const pointSummaryItems = getPointSummaryItems(pointStatus, selectedItem?.point);
   const displayPointRecovery = pointStatus?.pointRecovery;
-  const maxItemCountDisabled = !tab || itemSenderBusy || maxItemCount === undefined;
+  const maxItemCountDisabled = !tab || itemSenderBusy || !maxItemCount;
 
   return {
     itemSenderBusy,
     itemCandidates,
     candidateError,
     selectedItemIndex: selectedItem?.index,
-    totalPoints: selectedItem?.point === undefined ? undefined : selectedItem.point * itemCount,
+    totalPoints: selectedItem?.point === undefined ? undefined : selectedItem.point * sendCount,
     setSelectedItemIndex,
     pointSummaryItems,
     displayPointRecovery,
     pointRecoveryNotificationEnabled,
     itemCount,
+    countLimit,
+    sendCount,
     setItemCount,
     maxItemCount,
     maxItemCountDisabled,
