@@ -23,7 +23,7 @@ export const runItemSendInMainWorld = async (
       const sendButtonTimeoutMs = 10000;
       const sendButtonPollMs = 100;
       const sendDelayMs = 300;
-      const resultTimeoutMs = 560;
+      const resultTimeoutMs = 10000;
       const targetError = "配信者が変わったか、表示中の配信者を確認できません";
       const insufficientPointsMessage = "必要なポイントが不足しています。";
 
@@ -200,24 +200,54 @@ export const runItemSendInMainWorld = async (
         return true;
       };
 
-      const waitForResult = async (more: boolean): Promise<string | undefined> => {
+      type ClickedButton = { button: HTMLElement; wasDisabled: boolean };
+
+      const waitForResult = async (
+        { button, wasDisabled }: ClickedButton,
+        attempt: number
+      ): Promise<string | undefined> => {
         const start = performance.now();
-        while (true) {
-          const reason = getStopReason();
-          if (reason) {
-            return reason;
+        let wake: () => void;
+        const observer = new MutationObserver(() => wake());
+        try {
+          observer.observe(button, { attributeFilter: ["aria-disabled", "disabled"] });
+          // フォームごとの差し替えも拾い、配信ページ全体の更新は監視しない。
+          for (let parent = button.parentNode; parent; parent = parent.parentNode) {
+            observer.observe(parent, { childList: true });
           }
-          const elapsed = performance.now() - start;
-          const form = document.getElementById("gift_form");
-          const closed = !form || form.hidden || getComputedStyle(form).display === "none";
-          if (elapsed >= resultTimeoutMs || (closed && (!more || elapsed >= sendDelayMs))) {
-            return undefined;
+          while (true) {
+            const reason = getStopReason();
+            if (reason) {
+              return reason;
+            }
+            const elapsed = performance.now() - start;
+            if (!button.isConnected) {
+              if (attempt === sendRequest.count || elapsed >= sendDelayMs) {
+                return undefined;
+              }
+            } else if (isDisabledElement(button)) {
+              wasDisabled = true;
+            } else if (wasDisabled) {
+              return `${attempt}回目の通信に失敗しました`;
+            }
+            if (elapsed >= resultTimeoutMs) {
+              return `${attempt}回目の送信結果を確認できませんでした。送信済みの可能性があります`;
+            }
+            const remaining = (button.isConnected ? resultTimeoutMs : sendDelayMs) - elapsed;
+            await new Promise<void>((resolve) => {
+              const timer = window.setTimeout(resolve, Math.min(50, Math.ceil(remaining)));
+              wake = () => {
+                window.clearTimeout(timer);
+                resolve();
+              };
+            });
           }
-          await wait(Math.min(50, Math.ceil(resultTimeoutMs - elapsed)));
+        } finally {
+          observer.disconnect();
         }
       };
 
-      const sendSingleItem = async (attempt: number): Promise<string | undefined> => {
+      const sendSingleItem = async (attempt: number): Promise<ClickedButton | string> => {
         const reason = getStopReason();
         if (reason) {
           return reason;
@@ -245,7 +275,7 @@ export const runItemSendInMainWorld = async (
         } catch {
           return `${attempt}回目の操作中にエラーが発生しました。送信ボタンが押された可能性があります`;
         }
-        return undefined;
+        return { button, wasDisabled: isDisabledElement(button) };
       };
 
       const sendAllItems = async (): Promise<ItemSendResult> => {
@@ -254,12 +284,13 @@ export const runItemSendInMainWorld = async (
         let stoppedReason: string | undefined;
         while (sent < count) {
           try {
-            stoppedReason = await sendSingleItem(sent + 1);
-            if (stoppedReason) {
+            const clicked = await sendSingleItem(sent + 1);
+            if (typeof clicked === "string") {
+              stoppedReason = clicked;
               break;
             }
             sent += 1;
-            stoppedReason = await waitForResult(sent < count);
+            stoppedReason = await waitForResult(clicked, sent);
             if (stoppedReason) {
               break;
             }

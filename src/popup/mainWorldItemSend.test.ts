@@ -18,7 +18,14 @@ const setupScripting = (implementation?: (options: {
 };
 
 const stubGiftItem = () => {
-  vi.stubGlobal("giftItem", vi.fn(() => document.querySelector("#gift_form")?.removeAttribute("hidden")));
+  let form: HTMLFormElement | null;
+  vi.stubGlobal("giftItem", vi.fn(() => {
+    form = document.querySelector<HTMLFormElement>("#gift_form") ?? form;
+    if (form && !form.isConnected) {
+      form.querySelector("#messagelink")?.setAttribute("aria-disabled", "false");
+      document.body.append(form);
+    }
+  }));
 };
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
@@ -50,19 +57,36 @@ const placeSendButton = (action = giftAction(), closeOnClick = true) => {
   document.body.insertAdjacentHTML("beforeend", `
     <form id="gift_form">
       <input type="hidden" name="action">
-      <button id="messagelink" type="button">送る</button>
+      <button id="messagelink" type="button" aria-disabled="false">送る</button>
     </form>`);
   const input = document.querySelector<HTMLInputElement>('[name="action"]')!;
   input.value = action;
   const button = document.querySelector<HTMLButtonElement>("#messagelink")!;
   const click = vi.fn();
   button.addEventListener("click", click);
-  if (closeOnClick) {
-    button.addEventListener("click", () => { button.form!.hidden = true; });
-  }
+  button.addEventListener("click", () => {
+    button.setAttribute("aria-disabled", "true");
+    if (closeOnClick) button.form!.remove();
+  });
 
   vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
   return { button, input, click };
+};
+
+const setupSendPage = (onSend: (button: HTMLButtonElement, attempt: number) => void) => {
+  const opened: number[] = [];
+  const clicked: number[] = [];
+  vi.stubGlobal("giftItem", () => {
+    opened.push(performance.now());
+    document.getElementById("gift_form")?.remove();
+    const { button } = placeSendButton(giftAction(), false);
+    button.addEventListener("click", () => {
+      clicked.push(performance.now());
+      onSend(button, clicked.length);
+    });
+  });
+  setupScripting((options) => options.func(options.args[0]));
+  return { opened, clicked };
 };
 
 beforeEach(() => {
@@ -72,6 +96,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   delete document.documentElement.dataset.twitCastingToolkitSendGuard;
@@ -163,20 +188,60 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toBeUndefined();
   });
 
-  it("フォームが閉じず警告も出ない場合は待ち時間を制限して指定回数まで続ける", async () => {
-    stubGiftItem();
-    const { button } = placeSendButton(giftAction(), false);
-    const times: number[] = [];
-    button.addEventListener("click", () => times.push(performance.now()));
-    setupScripting((options) => options.func(options.args[0]));
+  it.each([100, 300, 575, 3000])("%i ms後の応答と最短間隔を待って次の送信画面を開く", async (delay) => {
+    const { opened, clicked } = setupSendPage((button) => {
+      setTimeout(() => button.replaceWith("応答"), delay);
+    });
 
-    const result = await runRepeatedSend(6);
-    expect(times).toHaveLength(6);
-    expect(result).toMatchObject({ sent: 6, stoppedReason: undefined });
-    for (let i = 1; i < times.length; i++) {
-      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(550);
-      expect(times[i] - times[i - 1]).toBeLessThanOrEqual(600);
-    }
+    const result = await runRepeatedSend(3);
+    const interval = Math.max(300, delay);
+    expect(opened).toEqual([0, interval, 2 * interval]);
+    expect(clicked).toEqual(opened);
+    expect(result).toEqual({ requested: 3, sent: 3, stoppedReason: undefined });
+  });
+
+  it("押下直後に通信が失敗しても無効から有効への変化を見逃さない", async () => {
+    const { opened } = setupSendPage((button) => {
+      queueMicrotask(() => button.setAttribute("aria-disabled", "false"));
+    });
+
+    const result = await runRepeatedSend();
+    expect(opened).toHaveLength(1);
+    expect(result.stoppedReason).toMatch(/通信/);
+  });
+
+  it.each([1, 2, 3])("%i回目で同じボタンが再び有効になったら通信失敗で止まる", async (attempt) => {
+    const { opened, clicked } = setupSendPage((button, current) => {
+      if (current === attempt) {
+        setTimeout(() => button.setAttribute("aria-disabled", "false"), 700);
+      } else {
+        button.form!.remove();
+      }
+    });
+
+    const result = await runRepeatedSend(3);
+    expect(opened).toHaveLength(attempt);
+    expect(clicked).toHaveLength(attempt);
+    expect(result.sent).toBe(attempt);
+    expect(result.stoppedReason).toContain(`${attempt}回目`);
+    expect(result.stoppedReason).toMatch(/通信/);
+  });
+
+  it.each([1, 2, 3])("%i回目で応答がなければ10秒で止まり送信済みの可能性を伝える", async (attempt) => {
+    vi.useFakeTimers();
+    const { opened, clicked } = setupSendPage((button, current) => {
+      if (current !== attempt) button.form!.remove();
+    });
+    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count: 3 });
+    await vi.runAllTimersAsync();
+    const result = await pending;
+
+    expect(opened).toHaveLength(attempt);
+    expect(clicked).toHaveLength(attempt);
+    expect(performance.now() - clicked[attempt - 1]).toBe(10_000);
+    expect(result.sent).toBe(attempt);
+    expect(result.stoppedReason).toContain(`${attempt}回目`);
+    expect(result.stoppedReason).toMatch(/送信.*可能性/);
   });
 
   it("旧版で開かれたページでは送信画面を開かずに再読み込みを案内する", async () => {
@@ -496,6 +561,7 @@ describe("runItemSendInMainWorld", () => {
     expect(result).toMatchObject({ requested: 2, sent: 1 });
     expect(result.stoppedReason).toBeTruthy();
     expect(result.stoppedReason).not.toContain("page error");
+    placeSendButton();
     expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
   });
 
