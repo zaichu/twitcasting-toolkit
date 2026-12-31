@@ -32,6 +32,20 @@ describe("checkboxTools", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it.each(["check", "uncheck", "invert"] as const)("%s で aria-disabled の欄を数えて変更しない", (action) => {
+    document.body.innerHTML = '<input type="checkbox" aria-disabled="true">';
+    const checkbox = document.querySelector("input")!;
+    const checked = action === "uncheck";
+    checkbox.checked = checked;
+    const onEvent = vi.fn();
+    checkbox.addEventListener("input", onEvent);
+    checkbox.addEventListener("change", onEvent);
+
+    expect(runCheckboxAction(action)).toMatchObject({ disabled: 1, changed: 0 });
+    expect(checkbox.checked).toBe(checked);
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
   it("changes enabled checkboxes and emits input/change events", () => {
     document.body.innerHTML = '<input type="checkbox" />';
     const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -75,6 +89,29 @@ describe("checkboxTools", () => {
 
     expect(runCheckboxAction("invert")).toMatchObject({ changed: 3, checked: 3 });
     expect(runCheckboxAction("invert")).toMatchObject({ changed: 3, checked: 0 });
+  });
+
+  it("一部選択の親が子の後にあっても反転した子の選択を上書きしない", () => {
+    document.body.innerHTML = `
+      <input type="checkbox" id="a" checked>
+      <input type="checkbox" id="b">
+      <input type="checkbox" aria-controls="a b">
+    `;
+    const [a, b, parent] = document.querySelectorAll("input");
+    parent.indeterminate = true;
+    parent.addEventListener("change", () => {
+      a.checked = b.checked = parent.checked;
+    });
+    for (const child of [a, b]) {
+      child.addEventListener("change", () => {
+        parent.checked = a.checked && b.checked;
+        parent.indeterminate = a.checked !== b.checked;
+      });
+    }
+
+    expect(runCheckboxAction("invert")).toMatchObject({ changed: 2, checked: 1 });
+    expect([a.checked, b.checked]).toEqual([false, true]);
+    expect(parent.indeterminate).toBe(true);
   });
 
   it("ページ側が変更を戻したチェック欄は変更件数に含めない", () => {

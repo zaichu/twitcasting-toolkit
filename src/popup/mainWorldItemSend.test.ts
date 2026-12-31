@@ -30,10 +30,10 @@ const stubGiftItem = () => {
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
 
-const runRepeatedSend = async (count = 2) => {
+const runRepeatedSend = async (count = 2, point?: number) => {
   vi.useFakeTimers();
   try {
-    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count });
+    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count, point });
     await vi.runAllTimersAsync();
     return await pending;
   } finally {
@@ -71,6 +71,15 @@ const placeSendButton = (action = giftAction(), closeOnClick = true) => {
 
   vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
   return { button, input, click };
+};
+
+const placePrice = (button: HTMLButtonElement, price: number) => {
+  const amount = document.createElement("span");
+  amount.className = "tw-item-list-item-amount";
+  amount.textContent = String(price);
+  button.before(amount);
+  vi.spyOn(amount, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 20));
+  return amount;
 };
 
 const setupSendPage = (onSend: (button: HTMLButtonElement, attempt: number) => void) => {
@@ -200,6 +209,24 @@ describe("runItemSendInMainWorld", () => {
     expect(result).toEqual({ requested: 3, sent: 3, stoppedReason: undefined });
   });
 
+  it.each([
+    ["通信に失敗しました。", /通信/],
+    ["ポイントが不足しています。", /不足/]
+  ] as const)("2回目に「%s」と出てフォームが閉じたら次を開かない", async (notice, reason) => {
+    const { opened, clicked } = setupSendPage((button, attempt) => {
+      setTimeout(() => {
+        if (attempt === 2) showNotice(notice);
+        button.form!.remove();
+      }, 180);
+    });
+
+    const result = await runRepeatedSend(3);
+    expect(opened).toHaveLength(2);
+    expect(clicked).toHaveLength(2);
+    expect(result.sent).toBe(2);
+    expect(result.stoppedReason).toMatch(reason);
+  });
+
   it("押下直後に通信が失敗しても無効から有効への変化を見逃さない", async () => {
     const { opened } = setupSendPage((button) => {
       queueMicrotask(() => button.setAttribute("aria-disabled", "false"));
@@ -291,15 +318,29 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toBeUndefined();
   });
 
-  it.each(["閉じる", "中止", "キャンセル", "画面外"])("%sの操作は送信画面内だけで中止として扱う", async (label) => {
+  it.each([
+    "閉じる", "中止", "キャンセル", "送信を中止", "補足付き", "フォームの隣", "画面外"
+  ])("%sの操作は送信画面内だけで中止として扱う", async (label) => {
     const listeners = vi.spyOn(document, "addEventListener");
     const { clicked } = setupSendPage((button, attempt) => {
       const form = button.form;
       assert(form);
       if (attempt !== 2) return form.remove();
       const close = document.createElement("button");
-      close.setAttribute("aria-label", label === "画面外" ? "閉じる" : label);
-      (label === "画面外" ? document.body : form).append(close);
+      if (label === "フォームの隣") {
+        const panel = document.createElement("div");
+        panel.id = "tw-item-window-data";
+        form.replaceWith(panel);
+        close.textContent = "キャンセル";
+        panel.append(form, close);
+      } else if (label === "補足付き") {
+        close.title = "入力を破棄";
+        close.textContent = "キャンセル";
+        form.append(close);
+      } else {
+        close.setAttribute("aria-label", label === "画面外" ? "閉じる" : label);
+        (label === "画面外" ? document.body : form).append(close);
+      }
       setTimeout(() => {
         // jsdom の click() では利用者由来のイベントを作れない。
         const listener = listeners.mock.calls.find(([type]) => type === "click")?.[1];
@@ -488,6 +529,40 @@ describe("runItemSendInMainWorld", () => {
     expect(click).toHaveBeenCalledOnce();
     expect(result.sent).toBe(1);
     expect(result.stoppedReason).toBeTruthy();
+  });
+
+  it.each(["フォーム表示時", "押下中"])("2回目の%sに単価が上がったら1回で止まる", async (timing) => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    const amount = placePrice(button, 50);
+    button.addEventListener("click", () => {
+      const raisePrice = () => { amount.textContent = "100"; };
+      if (timing === "押下中") button.addEventListener("mouseup", raisePrice);
+      else raisePrice();
+    }, { once: true });
+    setupScripting((options) => options.func(options.args[0]));
+
+    const result = await runRepeatedSend(3, 50);
+    expect(click).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+    expect(result.stoppedReason).toMatch(/単価/);
+  });
+
+  it.each([
+    ["単価欄なし", 50, undefined],
+    ["単価欄が非表示", 50, 100],
+    ["選択時の単価不明", undefined, 100],
+    ["値下がり", 50, 40]
+  ] as const)("%sの場合は指定回数を送れる", async (state, point, price) => {
+    stubGiftItem();
+    const { button, click } = placeSendButton();
+    if (price !== undefined) {
+      placePrice(button, price).hidden = state === "単価欄が非表示";
+    }
+    setupScripting((options) => options.func(options.args[0]));
+
+    expect((await runRepeatedSend(3, point)).sent).toBe(3);
+    expect(click).toHaveBeenCalledTimes(3);
   });
 
   it("押下中に送信先が変わった場合はクリックしない", async () => {

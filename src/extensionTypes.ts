@@ -60,6 +60,7 @@ export type ItemCandidateListResult =
 export type ItemSendRequest = {
   userId?: string;
   itemId?: string;
+  point?: number;
   count: number;
 };
 

@@ -124,8 +124,11 @@ export const runItemSendInMainWorld = async (
             continue;
           }
           const text = (notice.innerText ?? notice.textContent ?? "").trim();
-          if (/必要なポイントが不足しています(?:[。！!]|\s*$)/m.test(text)) {
+          if (/必要なポイントが不足しています(?:[。！!]|\s*$)/m.test(text) || /^ポイントが不足しています。$/m.test(text)) {
             return insufficientPointsMessage;
+          }
+          if (/^通信に失敗しました。$/m.test(text)) {
+            return "通信に失敗しました。直前のアイテムは送信済みの可能性があります";
           }
           if (/(?:配信|ライブ)[がは]終了しました(?:[。！!]|\s*$)/m.test(text)) {
             return "配信が終了しました。";
@@ -210,13 +213,16 @@ export const runItemSendInMainWorld = async (
         if (event.type === "click") {
           const control = target.closest("button, a, input, [role=button]");
           if (!control) return;
-          const label = control.getAttribute("aria-label") ?? control.getAttribute("title") ??
-            (control instanceof HTMLInputElement ? control.value : control.textContent);
-          if (!/^(閉じる|中止|キャンセル)$/.test(label?.trim() ?? "")) return;
+          const labels = [
+            control.getAttribute("aria-label"),
+            control.getAttribute("title"),
+            control instanceof HTMLInputElement ? control.value : control.textContent
+          ];
+          if (!labels.some(label => /^(閉じる|中止|キャンセル|送信を中止)$/.test(label?.trim() ?? ""))) return;
         } else if (!(target instanceof HTMLDialogElement)) {
           return;
         }
-        const scope = target.closest("#gift_form, .tw-item-send-post, dialog, [role=dialog]");
+        const scope = target.closest("#gift_form, .tw-item-send-post, dialog, [role=dialog], #tw-item-window-data");
         const button = scope?.querySelector<HTMLElement>("#messagelink");
         if (button && matchesSendForm(button)) cancelled = true;
       };
@@ -297,12 +303,23 @@ export const runItemSendInMainWorld = async (
         if (typeof button === "string") {
           return button;
         }
+        const priceIncreased = () => {
+          if (typeof sendRequest.point !== "number") return false;
+          const amount = button.closest("#gift_form")?.querySelector<HTMLElement>(".tw-item-list-item-amount");
+          if (!amount || !isVisibleElement(amount)) return false;
+          const price = (amount.innerText ?? amount.textContent ?? "").replace(/,/g, "").match(/\d+/);
+          return !!price && Number(price[0]) > sendRequest.point;
+        };
         const canSend = () =>
           isVisibleElement(button) &&
           matchesSendForm(button) &&
+          !priceIncreased() &&
           !button.closest('[data-sendable="false"]') &&
           !getStopReason();
         if (!prepareClick(button, canSend)) {
+          if (priceIncreased()) {
+            return "選択時より単価が上がったため停止しました";
+          }
           return getStopReason() ?? (button.closest('[data-sendable="false"]')
             ? "現在このアイテムは送信できません"
             : "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした");

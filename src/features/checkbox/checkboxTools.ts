@@ -10,7 +10,8 @@ const emitCheckboxEvents = (checkbox: HTMLInputElement) => {
 };
 
 // 親の fieldset が無効なときは disabled 属性だけでは分からない。
-const isDisabled = (checkbox: HTMLInputElement): boolean => checkbox.matches(":disabled");
+const isDisabled = (checkbox: HTMLInputElement): boolean =>
+  checkbox.matches(':disabled, [aria-disabled="true" i]');
 
 export const getCheckboxState = (): CheckboxState => {
   const checkboxes = getCheckboxes();
@@ -35,9 +36,17 @@ export const setCheckboxValue = (checkbox: HTMLInputElement, checked: boolean): 
 };
 
 export const runCheckboxAction = (action: CheckboxAction): CheckboxActionResult => {
-  const initial = getCheckboxes().map(checkbox => ({ checkbox, checked: checkbox.checked }));
+  const initial = getCheckboxes().map(checkbox => ({
+    checkbox,
+    checked: checkbox.checked,
+    mixedParent: action === "invert" && checkbox.indeterminate &&
+      checkbox.getAttribute("aria-controls")?.split(/\s+/).some(id =>
+        document.getElementById(id)?.matches('input[type="checkbox"]')
+      )
+  }));
 
-  initial.forEach(({ checkbox, checked }) => {
+  initial.forEach(({ checkbox, checked, mixedParent }) => {
+    if (mixedParent) return;
     setCheckboxValue(checkbox, action === "invert" ? !checked : action === "check");
   });
 

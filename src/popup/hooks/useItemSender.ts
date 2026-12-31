@@ -172,6 +172,7 @@ export const useItemSender = ({ tab, setError }: UseItemSenderOptions) => {
       const result = await runItemSendInMainWorld(tab.id, {
         userId: selectedItem.userId,
         itemId: selectedItem.itemId,
+        point: selectedItem.point,
         count: sendCount
       });
       setItemResult(result);

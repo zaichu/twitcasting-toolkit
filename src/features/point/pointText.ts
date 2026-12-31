@@ -10,10 +10,10 @@ export const REMAINING_TIME_PATTERN =
 
 const REMAINING_TIME_SUFFIX = new RegExp(REMAINING_TIME_PATTERN.source + "$");
 const POINT_RECOVERY_TEXT_PATTERN = new RegExp(
-  "(" + REMAINING_TIME_PATTERN.source + ")" + /\s*(?<points>\d[\d,]*)\s*pt\s*に?\s*回復/.source
+  "(" + REMAINING_TIME_PATTERN.source + ")" + /\s*(?<points>\d[\d,]*)\s*pt\s*に?\s*全?回復/.source
 );
 const RECOVERY_HINT_PATTERN =
-  /あと[^。！？!?、.\r\n]{1,32}(?:で|後|(?:pt|ポイント)(?:[^\S\r\n]*に)?)[^\S\r\n]*回復/i;
+  /あと[^。！？!?、.\r\n]{1,32}(?:で|後|(?:pt|ポイント)(?:[^\S\r\n]*に)?)[^\S\r\n]*全?回復/i;
 
 export const PAID_POINTS_TEXT_PATTERN = /有料ポイント\s*([\d,]+)\s*含む/;
 
