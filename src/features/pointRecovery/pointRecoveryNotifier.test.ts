@@ -83,9 +83,18 @@ describe("parsePointRecoverySnapshotFromHtml", () => {
     });
   });
 
-  it("回復表示が読めないときは残高があっても観測を見送る", () => {
-    const html = "<p>利用可能ポイント 20 pt</p><p>あと数分で100ptに回復</p>";
+  it.each(["回復", "全回復"])("%sの時刻が読めないときは残高があっても観測を見送る", (label) => {
+    const html = `<p>利用可能ポイント 20 pt</p><p>あと数分で100ptに${label}</p>`;
     expect(parsePointRecoverySnapshotFromHtml(html, userId, observedAt)).toBeUndefined();
+  });
+
+  it("残高が増えても全回復まであと5分なら起動時に通知せず6分後に再確認する", () => {
+    const previous = { userId, hasPendingRecovery: true, availablePoints: 20 };
+    const html = "<p>利用可能ポイント 40 pt</p><p>あと5分で100ptに全回復</p>";
+    const current = parsePointRecoverySnapshotFromHtml(html, userId, observedAt);
+
+    expect(didPointRecoveryComplete(previous, current!, { alwaysNotifyIfNotPending: true })).toBe(false);
+    expect(getNextCheckDelayMs(current!)).toBe(360_000);
   });
 
   it("先行する本文を除き、回復表示の5分後に1分の余裕を加えて予約する", () => {

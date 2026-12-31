@@ -200,6 +200,24 @@ describe("runItemSendInMainWorld", () => {
     expect(result).toEqual({ requested: 3, sent: 3, stoppedReason: undefined });
   });
 
+  it.each([
+    ["通信に失敗しました。", /通信/],
+    ["ポイントが不足しています。", /不足/]
+  ] as const)("2回目に「%s」と出てフォームが閉じたら次を開かない", async (notice, reason) => {
+    const { opened, clicked } = setupSendPage((button, attempt) => {
+      setTimeout(() => {
+        if (attempt === 2) showNotice(notice);
+        button.form!.remove();
+      }, 180);
+    });
+
+    const result = await runRepeatedSend(3);
+    expect(opened).toHaveLength(2);
+    expect(clicked).toHaveLength(2);
+    expect(result.sent).toBe(2);
+    expect(result.stoppedReason).toMatch(reason);
+  });
+
   it("押下直後に通信が失敗しても無効から有効への変化を見逃さない", async () => {
     const { opened } = setupSendPage((button) => {
       queueMicrotask(() => button.setAttribute("aria-disabled", "false"));
@@ -291,15 +309,29 @@ describe("runItemSendInMainWorld", () => {
     expect(result.stoppedReason).toBeUndefined();
   });
 
-  it.each(["閉じる", "中止", "キャンセル", "画面外"])("%sの操作は送信画面内だけで中止として扱う", async (label) => {
+  it.each([
+    "閉じる", "中止", "キャンセル", "送信を中止", "補足付き", "フォームの隣", "画面外"
+  ])("%sの操作は送信画面内だけで中止として扱う", async (label) => {
     const listeners = vi.spyOn(document, "addEventListener");
     const { clicked } = setupSendPage((button, attempt) => {
       const form = button.form;
       assert(form);
       if (attempt !== 2) return form.remove();
       const close = document.createElement("button");
-      close.setAttribute("aria-label", label === "画面外" ? "閉じる" : label);
-      (label === "画面外" ? document.body : form).append(close);
+      if (label === "フォームの隣") {
+        const panel = document.createElement("div");
+        panel.id = "tw-item-window-data";
+        form.replaceWith(panel);
+        close.textContent = "キャンセル";
+        panel.append(form, close);
+      } else if (label === "補足付き") {
+        close.title = "入力を破棄";
+        close.textContent = "キャンセル";
+        form.append(close);
+      } else {
+        close.setAttribute("aria-label", label === "画面外" ? "閉じる" : label);
+        (label === "画面外" ? document.body : form).append(close);
+      }
       setTimeout(() => {
         // jsdom の click() では利用者由来のイベントを作れない。
         const listener = listeners.mock.calls.find(([type]) => type === "click")?.[1];
