@@ -303,23 +303,12 @@ export const runItemSendInMainWorld = async (
         if (typeof button === "string") {
           return button;
         }
-        const priceIncreased = () => {
-          if (typeof sendRequest.point !== "number") return false;
-          const amount = button.closest("#gift_form")?.querySelector<HTMLElement>(".tw-item-list-item-amount");
-          if (!amount || !isVisibleElement(amount)) return false;
-          const price = (amount.innerText ?? amount.textContent ?? "").replace(/,/g, "").match(/\d+/);
-          return !!price && Number(price[0]) > sendRequest.point;
-        };
         const canSend = () =>
           isVisibleElement(button) &&
           matchesSendForm(button) &&
-          !priceIncreased() &&
           !button.closest('[data-sendable="false"]') &&
           !getStopReason();
         if (!prepareClick(button, canSend)) {
-          if (priceIncreased()) {
-            return "選択時より単価が上がったため停止しました";
-          }
           return getStopReason() ?? (button.closest('[data-sendable="false"]')
             ? "現在このアイテムは送信できません"
             : "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした");

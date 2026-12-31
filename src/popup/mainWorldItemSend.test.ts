@@ -30,10 +30,10 @@ const stubGiftItem = () => {
 
 const request = { userId: "caster", itemId: "item1", count: 1 };
 
-const runRepeatedSend = async (count = 2, point?: number) => {
+const runRepeatedSend = async (count = 2) => {
   vi.useFakeTimers();
   try {
-    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count, point });
+    const pending = runItemSendInMainWorld(TAB_ID, { ...request, count });
     await vi.runAllTimersAsync();
     return await pending;
   } finally {
@@ -71,15 +71,6 @@ const placeSendButton = (action = giftAction(), closeOnClick = true) => {
 
   vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 20));
   return { button, input, click };
-};
-
-const placePrice = (button: HTMLButtonElement, price: number) => {
-  const amount = document.createElement("span");
-  amount.className = "tw-item-list-item-amount";
-  amount.textContent = String(price);
-  button.before(amount);
-  vi.spyOn(amount, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 50, 20));
-  return amount;
 };
 
 const setupSendPage = (onSend: (button: HTMLButtonElement, attempt: number) => void) => {
@@ -529,40 +520,6 @@ describe("runItemSendInMainWorld", () => {
     expect(click).toHaveBeenCalledOnce();
     expect(result.sent).toBe(1);
     expect(result.stoppedReason).toBeTruthy();
-  });
-
-  it.each(["フォーム表示時", "押下中"])("2回目の%sに単価が上がったら1回で止まる", async (timing) => {
-    stubGiftItem();
-    const { button, click } = placeSendButton();
-    const amount = placePrice(button, 50);
-    button.addEventListener("click", () => {
-      const raisePrice = () => { amount.textContent = "100"; };
-      if (timing === "押下中") button.addEventListener("mouseup", raisePrice);
-      else raisePrice();
-    }, { once: true });
-    setupScripting((options) => options.func(options.args[0]));
-
-    const result = await runRepeatedSend(3, 50);
-    expect(click).toHaveBeenCalledOnce();
-    expect(result.sent).toBe(1);
-    expect(result.stoppedReason).toMatch(/単価/);
-  });
-
-  it.each([
-    ["単価欄なし", 50, undefined],
-    ["単価欄が非表示", 50, 100],
-    ["選択時の単価不明", undefined, 100],
-    ["値下がり", 50, 40]
-  ] as const)("%sの場合は指定回数を送れる", async (state, point, price) => {
-    stubGiftItem();
-    const { button, click } = placeSendButton();
-    if (price !== undefined) {
-      placePrice(button, price).hidden = state === "単価欄が非表示";
-    }
-    setupScripting((options) => options.func(options.args[0]));
-
-    expect((await runRepeatedSend(3, point)).sent).toBe(3);
-    expect(click).toHaveBeenCalledTimes(3);
   });
 
   it("押下中に送信先が変わった場合はクリックしない", async () => {

@@ -235,7 +235,7 @@ describe("popup 表示の characterization", () => {
     fireEvent.click(execute);
     await waitFor(() => expect(execute).toBeEnabled());
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
-      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", point: 100, count: 5 }] })
+      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", count: 5 }] })
     );
   });
 
@@ -757,7 +757,7 @@ describe("popup 表示の characterization", () => {
     fireEvent.click(execute);
     await waitFor(() => expect(execute).toBeEnabled());
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
-      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", point: 100, count: 1 }] })
+      expect.objectContaining({ args: [{ userId: "caster", itemId: "cake", count: 1 }] })
     );
     fireEvent.click(screen.getByRole("option", { name: /お茶/ }));
     expect(input).toHaveValue(1);
