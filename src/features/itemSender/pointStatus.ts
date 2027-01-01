@@ -30,25 +30,9 @@ export const getPointStatusFromDocument = (root: ParentNode): PointStatus | unde
     pointRow?.querySelector<HTMLElement>(".tw-point-having-props-display__desc")?.textContent ??
     "";
   const paidPoints = parsePaidPointsFromText(paidPointText);
-  const pointStatus: PointStatus = {};
-
-  if (availablePoints !== undefined) {
-    pointStatus.availablePoints = availablePoints;
-  }
-
-  if (ownedPoints !== undefined) {
-    pointStatus.ownedPoints = ownedPoints;
-  }
-
-  if (paidPoints !== undefined) {
-    pointStatus.paidPoints = paidPoints;
-  }
-
-  if (pointRecovery !== undefined) {
-    pointStatus.pointRecovery = pointRecovery;
-  }
-
-  return Object.keys(pointStatus).length > 0 ? pointStatus : undefined;
+  const status: PointStatus = { availablePoints, ownedPoints, paidPoints, pointRecovery };
+  const entries = Object.entries(status).filter(([, value]) => value !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
 };
 
 export const mergePointStatus = (

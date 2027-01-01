@@ -35,38 +35,25 @@ export const parsePageVariableUserId = (): string | undefined => {
   }
 };
 
-const readQuotedStringAt = (source: string, startIndex: number): string | undefined => {
-  const quote = source[startIndex];
+const findClosingQuote = (source: string, start: number): number => {
+  for (let index = start + 1; index < source.length; index += 1) {
+    if (source[index] === "\\") {
+      index += 1;
+    } else if (source[index] === source[start]) {
+      return index;
+    }
+  }
+  return -1;
+};
 
-  if (quote !== '"' && quote !== "'") {
+const readUserId = (callText: string): string | undefined => {
+  const args = callText.slice(1).trimStart();
+  if (args[0] !== '"' && args[0] !== "'") {
     return undefined;
   }
 
-  let escaped = false;
-  let value = "";
-
-  for (let index = startIndex + 1; index < source.length; index += 1) {
-    const character = source[index];
-
-    if (escaped) {
-      value += character;
-      escaped = false;
-      continue;
-    }
-
-    if (character === "\\") {
-      escaped = true;
-      continue;
-    }
-
-    if (character === quote) {
-      return value;
-    }
-
-    value += character;
-  }
-
-  return undefined;
+  const end = findClosingQuote(args, 0);
+  return end < 0 ? undefined : args.slice(1, end).replace(/\\(.)/gs, "$1");
 };
 
 const readBalancedAt = (source: string, startIndex: number): string | undefined => {
@@ -77,32 +64,15 @@ const readBalancedAt = (source: string, startIndex: number): string | undefined 
 
   const close = open === "{" ? "}" : ")";
   let depth = 0;
-  let quote: string | undefined;
-  let escaped = false;
 
   for (let index = startIndex; index < source.length; index += 1) {
     const character = source[index];
 
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-
-      if (character === "\\") {
-        escaped = true;
-        continue;
-      }
-
-      if (character === quote) {
-        quote = undefined;
-      }
-
-      continue;
-    }
-
     if (character === '"' || character === "'" || character === "`") {
-      quote = character;
+      index = findClosingQuote(source, index);
+      if (index < 0) {
+        return undefined;
+      }
       continue;
     }
 
@@ -137,7 +107,7 @@ const readEmbeddedItemBoxCall = (callText: string): EmbeddedItemBoxCall | undefi
     return undefined;
   }
 
-  const userId = readQuotedStringAt(callText.slice(1).trimStart(), 0);
+  const userId = readUserId(callText);
   try {
     return { data: JSON.parse(objectText) as EmbeddedItemBoxData, userId };
   } catch {

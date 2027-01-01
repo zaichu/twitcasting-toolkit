@@ -6,7 +6,6 @@ import {
   isPointRecoveryObservedMessage,
   parsePointRecoverySnapshotFromHtml,
   POINT_RECOVERY_FEATURE,
-  POINT_RECOVERY_OBSERVED_MESSAGE_TYPE,
   POINT_RECOVERY_OBSERVED_TYPE,
   POINT_RECOVERY_RECHECK_BUFFER_MS,
   stripHtmlToText

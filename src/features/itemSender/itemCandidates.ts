@@ -7,22 +7,15 @@ import {
   type EmbeddedItemBoxData
 } from "./embeddedItemBox";
 
-const twitCastingItemSelector = [
-  ".tw-item-list .tw-item-list-item",
-  ".tw-item-list-item",
-  'a[href^="javascript:giftItem("]'
-].join(",");
+const twitCastingItemSelector = '.tw-item-list-item, a[href^="javascript:giftItem("]';
 
 type GiftItemCall = {
   userId: string;
   itemId: string;
 };
 
-const getTwitCastingItemElements = (root: ParentNode = document): HTMLElement[] => {
-  return Array.from(root.querySelectorAll<HTMLElement>(twitCastingItemSelector)).filter(
-    (element) => !isDisabledElement(element)
-  );
-};
+const getElementAmount = (element: HTMLElement): string =>
+  element.querySelector(".tw-item-list-item-amount")?.textContent ?? "";
 
 export const getElementLabel = (element: HTMLElement): string => {
   const name = normalizeText(
@@ -30,15 +23,8 @@ export const getElementLabel = (element: HTMLElement): string => {
       element.querySelector<HTMLImageElement>(".tw-item-list-item-icon")?.alt ??
       ""
   );
-  const amount = normalizeText(
-    element.querySelector<HTMLElement>(".tw-item-list-item-amount")?.textContent ?? ""
-  );
-
-  if (!name) {
-    return "";
-  }
-
-  return normalizeText([name, amount].filter(Boolean).join(" "));
+  const amount = normalizeText(getElementAmount(element));
+  return name ? [name, amount].filter(Boolean).join(" ") : "";
 };
 
 const toAbsoluteUrl = (url: string | undefined): string | undefined => {
@@ -63,27 +49,15 @@ const getTwitCastingItemImageUrl = (element: HTMLElement): string | undefined =>
 
 export const parseGiftItemCall = (element: HTMLElement): GiftItemCall | undefined => {
   const href = element instanceof HTMLAnchorElement ? element.getAttribute("href") : null;
-
-  if (!href) {
-    return undefined;
-  }
-
-  const match = href.match(
+  const match = href?.match(
     /giftItem\(\s*(['"])(.*?)\1\s*,\s*(['"])(.*?)\3\s*,\s*(true|false)\s*\)/
   );
-
-  if (!match) {
-    return undefined;
-  }
-
-  return {
-    userId: match[2],
-    itemId: match[4]
-  };
+  return match ? { userId: match[2], itemId: match[4] } : undefined;
 };
 
 export const getDomItemCandidates = (root: ParentNode = document): ItemCandidate[] => {
-  return getTwitCastingItemElements(root)
+  return Array.from(root.querySelectorAll<HTMLElement>(twitCastingItemSelector))
+    .filter((element) => !isDisabledElement(element))
     .map((element, index) => {
       const giftItemCall = parseGiftItemCall(element);
 
@@ -92,9 +66,7 @@ export const getDomItemCandidates = (root: ParentNode = document): ItemCandidate
         label: getElementLabel(element),
         userId: giftItemCall?.userId,
         itemId: giftItemCall?.itemId,
-        point: getNumberFromText(
-          element.querySelector<HTMLElement>(".tw-item-list-item-amount")?.textContent ?? ""
-        ),
+        point: getNumberFromText(getElementAmount(element)),
         imageUrl: getTwitCastingItemImageUrl(element)
       };
     })

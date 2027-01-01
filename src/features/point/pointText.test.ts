@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  extractPointRecoveryRemainingText,
   getNumberFromText,
   parseAvailablePointsFromText,
   parsePaidPointsFromText,
@@ -38,18 +37,12 @@ describe("parseAvailablePointsFromText", () => {
 });
 
 describe("parsePointRecoveryFromText", () => {
-  it("実際の表記から残り文言と回復ポイントを取得する", () => {
-    expect(parsePointRecoveryFromText("あと1時間50分で132ptに回復")).toEqual({
-      remainingText: "あと1時間50分で",
-      recoveredPoints: 132
-    });
-  });
-
-  it("タグ除去で数字と単位の間に空白が入っても取得できる", () => {
-    expect(parsePointRecoveryFromText("あと 11時間28分 で 102 ptに回復")).toEqual({
-      remainingText: "あと 11時間28分 で",
-      recoveredPoints: 102
-    });
+  it.each([
+    ["あと1時間50分で132ptに回復", "あと1時間50分で", 132],
+    ["あと 11時間28分 で 102 ptに回復", "あと 11時間28分 で", 102],
+    ["あと5時間20分で100 ptに回復", "あと5時間20分で", 100]
+  ] as const)("%s から残り文言と回復ポイントを取得する", (text, remainingText, recoveredPoints) => {
+    expect(parsePointRecoveryFromText(text)).toEqual({ remainingText, recoveredPoints });
   });
 
   it("回復文言が無ければ undefined", () => {
@@ -71,18 +64,6 @@ describe("parsePointRecoveryFromText", () => {
     "時間が読めない「%s」は判定を保留する",
     (text) => expect(parsePointRecoveryFromText(text)).toBeNull()
   );
-});
-
-describe("extractPointRecoveryRemainingText", () => {
-  it("回復待ち表記から「あと〜で」部分を取り出す", () => {
-    expect(extractPointRecoveryRemainingText("あと5時間20分で100 ptに回復")).toBe(
-      "あと5時間20分で"
-    );
-  });
-
-  it("回復待ち表記が無ければ undefined", () => {
-    expect(extractPointRecoveryRemainingText("利用可能ポイント 1,200 pt")).toBeUndefined();
-  });
 });
 
 describe("parseRemainingMillisecondsFromText", () => {
