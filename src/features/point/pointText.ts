@@ -62,10 +62,6 @@ export const parsePointRecoveryFromText = (text: string): PointRecovery | null |
   };
 };
 
-export const extractPointRecoveryRemainingText = (text: string): string | undefined => {
-  return parsePointRecoveryFromText(text)?.remainingText;
-};
-
 export const parseRemainingTime = (text: string) => {
   const match = normalizeText(text).match(REMAINING_TIME_SUFFIX);
 

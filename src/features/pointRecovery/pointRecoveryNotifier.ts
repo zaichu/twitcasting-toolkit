@@ -9,8 +9,6 @@ export const POINT_RECOVERY_RECHECK_BUFFER_MS = 60_000;
 export const POINT_RECOVERY_FEATURE = "point-recovery";
 export const POINT_RECOVERY_OBSERVED_TYPE = "observed";
 
-export const POINT_RECOVERY_OBSERVED_MESSAGE_TYPE = "twitcasting-toolkit:point-recovery-observed";
-
 export type PointRecoveryObservedMessage = {
   feature: typeof POINT_RECOVERY_FEATURE;
   type: typeof POINT_RECOVERY_OBSERVED_TYPE;
