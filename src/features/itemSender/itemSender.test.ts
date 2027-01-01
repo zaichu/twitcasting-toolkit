@@ -132,15 +132,20 @@ describe("itemSender", () => {
   });
 
   it("does not list sidebar or unrelated interactive elements", async () => {
+    setBroadcasterMeta("cast");
+    stubFetchResponse("");
     document.body.innerHTML = `
       <button>サイドバー</button>
-      <a href="/search">検索する</a>
+      <a href="/search?q=giftItem('cast','tea',true)">
+        <span class="tw-item-list-item-name">検索する</span>
+      </a>
       <div role="button">通知リスト</div>
+      ${coinLink("cast")}
     `;
 
-    expect(await listWithPoints()).toMatchObject({
-      candidates: []
-    });
+    const result = await listItemCandidates();
+    expect(result.error).toBeUndefined();
+    expect(result.candidates).toMatchObject([{ userId: "cast", itemId: "coin" }]);
   });
 
   it("lists selectable TwitCasting item candidates without text input", async () => {
@@ -311,7 +316,7 @@ describe("itemSender", () => {
 
   it("returns available points from the TwitCasting item window", async () => {
     setBroadcasterMeta();
-    const fetchMock = stubFetchResponse(`
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <p class="tw-item-point-status">利用可能ポイント 340 pt</p>
             <div class="tw-item-list">
@@ -336,7 +341,7 @@ describe("itemSender", () => {
 
   it("returns available points from the TwitCasting point purchase heading", async () => {
     setBroadcasterMeta();
-    const fetchMock = stubFetchResponse(`
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <div class="tw-item-owned-point">
               <span>32</span>
@@ -402,7 +407,7 @@ describe("itemSender", () => {
 
   it("returns point recovery from the TwitCasting item window", async () => {
     setBroadcasterMeta();
-    const fetchMock = stubFetchResponse(`
+    stubFetchResponse(`
           <div id="tw-item-window-data">
             <section>
               <h3>所持中</h3>
@@ -610,109 +615,43 @@ describe("itemSender", () => {
     );
   });
 
-  it("returns item candidates when the logged-in user's points page times out", async () => {
-    setBroadcasterMeta();
+  it.each([
+    ["ポイントページ", "/viewer/points", '<nav class="tw-global-header" data-user-id="viewer"></nav>'],
+    ["一覧", "/gearajax.php?c=sendgift&tuser=c%3Acast", ""]
+  ])("%sを5秒で中断して埋め込みの候補とポイントを返す", async (_, pendingUrl, viewer) => {
     vi.useFakeTimers();
-    document.body.innerHTML = `
-      <nav class="tw-global-header" data-user-id="zaichu6"></nav>
-      ${embeddedItemBoxScript({
+    try {
+      setBroadcasterMeta("c:cast");
+      document.body.innerHTML = viewer + embeddedItemBoxScript({
         available_point: 32,
         items: [COIN_ITEM],
         paid_gifts: []
-      })}
-    `;
-    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-      if (url === "/zaichu6/points") {
+      }, "c:cast");
+      const aborted = vi.fn();
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== pendingUrl) {
+          return new Response("", { status: 404 });
+        }
         return new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener(
-            "abort",
-            () => {
-              reject(new DOMException("Aborted", "AbortError"));
-            },
-            { once: true }
-          );
+          init?.signal?.addEventListener("abort", () => {
+            aborted(performance.now());
+            reject(init.signal?.reason);
+          }, { once: true });
         });
-      }
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
-      return Promise.resolve(new Response("", { status: 404 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    try {
-      const resultPromise = listWithPoints();
-
+      const result = listWithPoints();
       await vi.advanceTimersByTimeAsync(5000);
 
-      await expect(resultPromise).resolves.toMatchObject({
-        pointStatus: {
-          availablePoints: 32
-        },
-        candidates: [
-          {
-            label: "コンティニューコイン 50",
-            point: 50
-          }
-        ]
+      expect(aborted).toHaveBeenCalledExactlyOnceWith(5000);
+      await expect(result).resolves.toMatchObject({
+        pointStatus: { availablePoints: 32 },
+        candidates: [{ label: "コンティニューコイン 50", point: 50 }]
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        "/zaichu6/points",
-        expect.objectContaining({
-          credentials: "include",
-          signal: expect.any(AbortSignal)
-        })
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("falls back to embedded candidates when the item list fetch hangs", async () => {
-    vi.useFakeTimers();
-    setBroadcasterMeta();
-    setEmbeddedItemBox({
-      available_point: 32,
-      items: [COIN_ITEM],
-      paid_gifts: []
-    });
-    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-      if (url.startsWith("/gearajax.php")) {
-        return new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener(
-            "abort",
-            () => {
-              reject(new DOMException("Aborted", "AbortError"));
-            },
-            { once: true }
-          );
-        });
-      }
-
-      return Promise.resolve(new Response("", { status: 404 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    try {
-      const resultPromise = listWithPoints();
-
-      await vi.advanceTimersByTimeAsync(5000);
-
-      await expect(resultPromise).resolves.toMatchObject({
-        pointStatus: {
-          availablePoints: 32
-        },
-        candidates: [
-          {
-            label: "コンティニューコイン 50",
-            point: 50
-          }
-        ]
-      });
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/gearajax.php?c=sendgift&tuser=c%3Astudying777",
-        expect.objectContaining({
-          credentials: "include",
-          signal: expect.any(AbortSignal)
-        })
+        pendingUrl,
+        expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) })
       );
     } finally {
       vi.useRealTimers();
@@ -744,44 +683,19 @@ describe("itemSender", () => {
     expect(fetchMock).not.toHaveBeenCalledWith("/c%3Astudying777/points", expect.anything());
   });
 
-  it("does not use embedded top-level point as available points", async () => {
+  it.each([undefined, 32])("埋め込み残高は point を使わず available_point (%s) を読む", async (points) => {
     setBroadcasterMeta();
     stubFetchResponse("", 503);
     setEmbeddedItemBox({
       point: 132,
+      available_point: points,
       items: [COIN_ITEM],
       paid_gifts: []
     });
 
     await expect(listWithPoints()).resolves.toMatchObject({
-      pointStatus: undefined,
-      candidates: [
-        {
-          label: "コンティニューコイン 50",
-          point: 50
-        }
-      ]
-    });
-  });
-
-  it("uses embedded available_point as available points", async () => {
-    setBroadcasterMeta();
-    stubFetchResponse("", 503);
-    setEmbeddedItemBox({
-      point: 132,
-      available_point: 32,
-      items: [COIN_ITEM],
-      paid_gifts: []
-    });
-
-    await expect(listWithPoints()).resolves.toMatchObject({
-      pointStatus: { availablePoints: 32 },
-      candidates: [
-        {
-          label: "コンティニューコイン 50",
-          point: 50
-        }
-      ]
+      pointStatus: points === undefined ? undefined : { availablePoints: points },
+      candidates: [{ label: "コンティニューコイン 50", point: 50 }]
     });
   });
 
@@ -873,7 +787,7 @@ describe("itemSender", () => {
         </ul>
       </div>
     `;
-    const fetchMock = stubFetchResponse(`
+    stubFetchResponse(`
           <ul class="tw-point-having-props-display">
             <li>
               <span>

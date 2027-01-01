@@ -5,18 +5,6 @@ import { setBroadcasterMeta } from "../features/itemSender/itemSenderTestHelpers
 
 const TAB_ID = 123;
 
-const setupScripting = (implementation?: (options: {
-  func: (request: ItemSendRequest) => Promise<unknown>;
-  args: [ItemSendRequest];
-}) => Promise<unknown>) => {
-  const executeScript = vi.fn(async (options: {
-    func: (request: ItemSendRequest) => Promise<unknown>;
-    args: [ItemSendRequest];
-  }) => [{ result: implementation ? await implementation(options) : { requested: 1, sent: 1 } }]);
-  vi.stubGlobal("chrome", { scripting: { executeScript } });
-  return executeScript;
-};
-
 const stubGiftItem = () => {
   let form: HTMLFormElement | null;
   vi.stubGlobal("giftItem", vi.fn(() => {
@@ -85,11 +73,15 @@ const setupSendPage = (onSend: (button: HTMLButtonElement, attempt: number) => v
       onSend(button, clicked.length);
     });
   });
-  setupScripting((options) => options.func(options.args[0]));
   return { opened, clicked };
 };
 
 beforeEach(() => {
+  const executeScript = vi.fn(async ({ func, args }: {
+    func: (request: ItemSendRequest) => Promise<unknown>;
+    args: [ItemSendRequest];
+  }) => [{ result: await func(args[0]) }]);
+  vi.stubGlobal("chrome", { scripting: { executeScript } });
   setBroadcasterMeta("caster");
   document.body.innerHTML = "";
   document.documentElement.dataset.twitCastingToolkitSendGuard = "true";
@@ -118,7 +110,6 @@ describe("runItemSendInMainWorld", () => {
       document.head.innerHTML = "";
       document.body.insertAdjacentHTML("beforeend", '<div id="tw-item-window" data-target-user-id="caster"></div>');
     }
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend(1);
     expect(click).not.toHaveBeenCalled();
@@ -130,7 +121,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { button, click } = placeSendButton();
     button.addEventListener("click", () => setTimeout(() => setBroadcasterMeta("other"), 150));
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
     expect(click).toHaveBeenCalledOnce();
@@ -138,19 +128,22 @@ describe("runItemSendInMainWorld", () => {
   });
 
   it.each(["caster", "other"])("再描画されたフォームの宛先が %s なら照合結果に従う", async (userId) => {
-    stubGiftItem();
+    const open = vi.fn();
+    vi.stubGlobal("giftItem", open);
     const { button } = placeSendButton(giftAction(), false);
     const secondClick = vi.fn();
     button.addEventListener("click", () => {
       button.form!.remove();
       placeSendButton(giftAction(userId)).button.addEventListener("click", secondClick);
     });
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
     expect(secondClick).toHaveBeenCalledTimes(userId === "caster" ? 1 : 0);
     expect(result.sent).toBe(userId === "caster" ? 2 : 1);
-    if (userId === "other") expect(result.stoppedReason).toMatch(/送信先/);
+    if (userId === "other") {
+      expect(open).toHaveBeenCalledOnce();
+      expect(result.stoppedReason).toMatch(/送信先/);
+    }
   });
 
   it.each([
@@ -163,7 +156,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { button, click } = placeSendButton(giftAction(), false);
     button.addEventListener("click", () => setTimeout(() => showNotice(notice), delay));
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend(count);
     expect(click).toHaveBeenCalledOnce();
@@ -181,7 +173,6 @@ describe("runItemSendInMainWorld", () => {
     notice.className = "";
     notice.id = "tw-item-window-data";
     const { click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
     expect(click).toHaveBeenCalledTimes(2);
@@ -302,7 +293,6 @@ describe("runItemSendInMainWorld", () => {
       setTimeout(() => { button.disabled = false; }, 400);
       button.addEventListener("click", clicks);
     });
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend(3);
     expect(clicks).toHaveBeenCalledTimes(3);
@@ -388,7 +378,6 @@ describe("runItemSendInMainWorld", () => {
     const open = vi.fn();
     vi.stubGlobal("giftItem", open);
     const { click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -403,7 +392,6 @@ describe("runItemSendInMainWorld", () => {
     try {
       stubGiftItem();
       const { click } = placeSendButton();
-      setupScripting((options) => options.func(options.args[0]));
       const first = runItemSendInMainWorld(TAB_ID, { ...request, count: 2 });
       await vi.advanceTimersByTimeAsync(0);
       expect(click).toHaveBeenCalledOnce();
@@ -432,7 +420,6 @@ describe("runItemSendInMainWorld", () => {
       return click;
     });
     const { click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -454,7 +441,6 @@ describe("runItemSendInMainWorld", () => {
     const open = vi.fn((event: Event) => event.preventDefault());
     link.addEventListener("click", open);
     const { click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, target);
 
@@ -473,7 +459,6 @@ describe("runItemSendInMainWorld", () => {
   ])("送信フォームが%sなら送らずに中断する", async (_, action) => {
     stubGiftItem();
     const { click } = placeSendButton(action);
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -486,7 +471,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { input, click } = placeSendButton();
     input.after(input.cloneNode());
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -498,7 +482,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { button, click } = placeSendButton();
     button.addEventListener("mousedown", () => button.setAttribute("aria-disabled", "true"));
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -513,7 +496,6 @@ describe("runItemSendInMainWorld", () => {
     button.addEventListener("click", () => {
       input.value = giftAction("other");
     });
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
 
@@ -528,7 +510,6 @@ describe("runItemSendInMainWorld", () => {
     button.addEventListener("mousedown", () => {
       input.value = giftAction("other");
     });
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
@@ -538,11 +519,12 @@ describe("runItemSendInMainWorld", () => {
   });
 
   it("送信フォームの表示が遅れても一致すれば送信する", async () => {
+    vi.useFakeTimers();
     stubGiftItem();
-    setupScripting((options) => options.func(options.args[0]));
     const pending = runItemSendInMainWorld(TAB_ID, request);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
     const { click } = placeSendButton();
+    await vi.runAllTimersAsync();
 
     expect((await pending).sent).toBe(1);
     expect(click).toHaveBeenCalledOnce();
@@ -551,11 +533,10 @@ describe("runItemSendInMainWorld", () => {
   it("送信要求を MAIN world に渡して結果を返す", async () => {
     stubGiftItem();
     placeSendButton();
-    const executeScript = setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
 
-    expect(executeScript).toHaveBeenCalledWith(
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith(
       expect.objectContaining({
         target: { tabId: TAB_ID },
         world: "MAIN",
@@ -569,19 +550,13 @@ describe("runItemSendInMainWorld", () => {
     const executeScript = vi.fn(async () => [{}]);
     vi.stubGlobal("chrome", { scripting: { executeScript } });
 
-    await expect(
-      runItemSendInMainWorld(TAB_ID, { userId: "caster", itemId: "item1", count: 1 })
-    ).rejects.toThrow("MAIN world のアイテム送信結果を取得できませんでした");
+    await expect(runItemSendInMainWorld(TAB_ID, request)).rejects.toThrow(
+      "MAIN world のアイテム送信結果を取得できませんでした"
+    );
   });
 
   it("送信画面を開けないときは送信せず理由を返す", async () => {
-    setupScripting((options) => options.func(options.args[0]));
-
-    const result = await runItemSendInMainWorld(TAB_ID, {
-      userId: "caster",
-      itemId: "item1",
-      count: 1
-    });
+    const result = await runItemSendInMainWorld(TAB_ID, request);
 
     expect(result).toMatchObject({ requested: 1, sent: 0 });
     expect(result.stoppedReason).toBeTruthy();
@@ -601,13 +576,12 @@ describe("runItemSendInMainWorld", () => {
     } else {
       button.addEventListener("mousedown", disable);
     }
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runItemSendInMainWorld(TAB_ID, request);
 
     expect(click).not.toHaveBeenCalled();
     expect(result.sent).toBe(0);
-    expect(result.stoppedReason).toBeTruthy();
+    expect(result.stoppedReason).toMatch(/送信できません/);
   });
 
   it("連続送信中に2件目の通知がポイント不足を示したら止まる", async () => {
@@ -615,7 +589,6 @@ describe("runItemSendInMainWorld", () => {
     const { button, click } = placeSendButton();
     showNotice("お知らせ");
     button.addEventListener("click", () => showNotice());
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
 
@@ -628,7 +601,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { button, click } = placeSendButton();
     button.addEventListener("mousedown", () => showNotice());
-    setupScripting((options) => options.func(options.args[0]));
 
     expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(0);
     expect(click).not.toHaveBeenCalled();
@@ -638,7 +610,6 @@ describe("runItemSendInMainWorld", () => {
     stubGiftItem();
     const { click } = placeSendButton();
     showNotice().hidden = true;
-    setupScripting((options) => options.func(options.args[0]));
 
     expect((await runItemSendInMainWorld(TAB_ID, request)).sent).toBe(1);
     expect(click).toHaveBeenCalledOnce();
@@ -647,13 +618,8 @@ describe("runItemSendInMainWorld", () => {
   it("不足文言があるときは送信せず不足理由を返す", async () => {
     stubGiftItem();
     showNotice();
-    setupScripting((options) => options.func(options.args[0]));
 
-    const result = await runItemSendInMainWorld(TAB_ID, {
-      userId: "caster",
-      itemId: "item1",
-      count: 1
-    });
+    const result = await runItemSendInMainWorld(TAB_ID, request);
 
     expect(result).toEqual({
       requested: 1,
@@ -667,13 +633,8 @@ describe("runItemSendInMainWorld", () => {
 
     try {
       stubGiftItem();
-      setupScripting((options) => options.func(options.args[0]));
 
-      const pending = runItemSendInMainWorld(TAB_ID, {
-        userId: "caster",
-        itemId: "item1",
-        count: 1
-      });
+      const pending = runItemSendInMainWorld(TAB_ID, request);
       await vi.advanceTimersByTimeAsync(11_000);
 
       await expect(pending).resolves.toEqual({
@@ -692,7 +653,6 @@ describe("runItemSendInMainWorld", () => {
     });
     vi.stubGlobal("giftItem", giftItem);
     const { click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
 
@@ -712,7 +672,6 @@ describe("runItemSendInMainWorld", () => {
       press();
       throw new Error("page error");
     });
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend(3);
 
@@ -724,7 +683,6 @@ describe("runItemSendInMainWorld", () => {
   it("次の送信までの待機で例外が起きても直前の押下を数える", async () => {
     stubGiftItem();
     const { button, click } = placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
     const timer = vi.spyOn(window, "setTimeout");
     button.addEventListener("click", () => {
       timer.mockImplementationOnce(() => { throw new Error("timer error"); });
@@ -745,7 +703,6 @@ describe("runItemSendInMainWorld", () => {
       delete (window as unknown as { giftItem?: unknown }).giftItem;
     });
     placeSendButton();
-    setupScripting((options) => options.func(options.args[0]));
 
     const result = await runRepeatedSend();
 

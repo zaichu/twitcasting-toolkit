@@ -27,21 +27,12 @@ describe("sendToTab", () => {
   });
 
   it.each([
+    "Could not establish connection.",
     "Could not establish connection. Receiving end does not exist.",
     "Receiving end does not exist."
   ])("受信側不在(%s)では再注入して送り直す", async (message) => {
-    const { sendMessageMock, executeScriptMock } = setupChrome(
-      (() => {
-        let calls = 0;
-        return async () => {
-          calls += 1;
-          if (calls === 1) {
-            throw new Error(message);
-          }
-          return { ok: true };
-        };
-      })()
-    );
+    const { sendMessageMock, executeScriptMock } = setupChrome(async () => ({ ok: true }));
+    sendMessageMock.mockRejectedValueOnce(new Error(message));
     const result = await sendToTab(123, MESSAGE);
     expect(result).toEqual({ ok: true });
     expect(executeScriptMock).toHaveBeenCalledWith({
@@ -79,8 +70,8 @@ describe("sendToTab", () => {
     expect(executeScriptMock).toHaveBeenCalledTimes(3);
   });
 
-  it("受信側不在以外は再注入せず例外をそのまま返す", async () => {
-    const failure = new Error("Permission denied");
+  it.each(["Permission denied", "Listener threw an exception"])("%s は再注入せずそのまま返す", async (message) => {
+    const failure = new Error(message);
     const { sendMessageMock, executeScriptMock } = setupChrome(async () => {
       throw failure;
     });
@@ -88,46 +79,21 @@ describe("sendToTab", () => {
     expect(executeScriptMock).not.toHaveBeenCalled();
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
   });
-
-  it("相手側例外も再注入せずそのまま返す", async () => {
-    const failure = new Error("Listener threw an exception");
-    const { sendMessageMock, executeScriptMock } = setupChrome(async () => {
-      throw failure;
-    });
-    await expect(sendToTab(123, MESSAGE)).rejects.toBe(failure);
-    expect(executeScriptMock).not.toHaveBeenCalled();
-  });
 });
 
 describe("getActiveTab", () => {
   const setupQuery = (tabs: unknown[]) => {
-    const queryMock = vi.fn(async () => tabs);
-    vi.stubGlobal("chrome", { tabs: { query: queryMock } });
-    return queryMock;
+    vi.stubGlobal("chrome", { tabs: { query: async () => tabs } });
   };
 
-  it("タブが無ければ undefined を返す", async () => {
-    setupQuery([]);
-    await expect(getActiveTab()).resolves.toBeUndefined();
-  });
-
-  it("id が無ければ undefined を返す", async () => {
-    setupQuery([{ url: "https://twitcasting.tv/caster123", active: true }]);
-    await expect(getActiveTab()).resolves.toBeUndefined();
-  });
-
-  it("url が無ければ undefined を返す", async () => {
-    setupQuery([{ id: 7, active: true }]);
-    await expect(getActiveTab()).resolves.toBeUndefined();
-  });
-
-  it("TwitCasting 以外では undefined を返す", async () => {
-    setupQuery([{ id: 7, url: "https://example.com/live", active: true }]);
-    await expect(getActiveTab()).resolves.toBeUndefined();
-  });
-
-  it("https 以外では undefined を返す", async () => {
-    setupQuery([{ id: 7, url: "http://twitcasting.tv/caster123", active: true }]);
+  it.each([
+    { tabs: [] },
+    { tabs: [{ url: "https://twitcasting.tv/fixture", active: true }] },
+    { tabs: [{ id: 7, active: true }] },
+    { tabs: [{ id: 7, url: "https://example.com/live", active: true }] },
+    { tabs: [{ id: 7, url: "http://twitcasting.tv/fixture", active: true }] }
+  ])("操作対象のタブがなければ undefined を返す (%j)", async ({ tabs }) => {
+    setupQuery(tabs);
     await expect(getActiveTab()).resolves.toBeUndefined();
   });
 

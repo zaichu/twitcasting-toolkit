@@ -5,17 +5,6 @@ import { App } from "./App";
 import { POINT_RECOVERY_SNAPSHOT_KEY, SETTINGS_KEY, type ExtensionSettings } from "../extensionTypes";
 import { parsePointRecoverySnapshotFromHtml } from "../features/pointRecovery/pointRecoveryNotifier";
 
-type ChromeMock = {
-  tabs: { query: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn> };
-  scripting: { executeScript: ReturnType<typeof vi.fn> };
-  storage: {
-    sync: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> };
-    onChanged: { addListener: ReturnType<typeof vi.fn>; removeListener: ReturnType<typeof vi.fn> };
-  };
-  action: { setBadgeText: ReturnType<typeof vi.fn>; setTitle: ReturnType<typeof vi.fn> };
-  runtime: { getManifest: ReturnType<typeof vi.fn> };
-};
-
 const TWITCASTING_TAB = { id: 123, url: "https://twitcasting.tv/caster123", active: true };
 
 const CHECKBOX_STATE = {
@@ -27,7 +16,7 @@ const CHECKBOX_STATE = {
 const CANDIDATE_A = { index: 0, label: "お茶", point: 50, userId: "caster", itemId: "tea" };
 const CANDIDATE_B = { index: 1, label: "ケーキ", point: 100, userId: "caster", itemId: "cake" };
 
-const createChromeMock = (): ChromeMock => ({
+const createChromeMock = () => ({
   tabs: { query: vi.fn(), sendMessage: vi.fn() },
   scripting: { executeScript: vi.fn() },
   storage: {
@@ -38,18 +27,14 @@ const createChromeMock = (): ChromeMock => ({
   runtime: { getManifest: vi.fn() }
 });
 
-let chromeMock: ChromeMock;
+let chromeMock: ReturnType<typeof createChromeMock>;
 
 const setupPopup = (options?: {
   tab?: { id: number; url?: string } | null;
   settings?: ExtensionSettings;
-  // biome-ignore lint/suspicious/noExplicitAny: テスト用モックの戻り値
-  checkboxState?: any;
-  // biome-ignore lint/suspicious/noExplicitAny: テスト用モックの戻り値
-  listResult?: any;
-  listImplementation?: (tabId: number, message: { feature: string; type: string }) => unknown;
-  // biome-ignore lint/suspicious/noExplicitAny: テスト用モックの戻り値
-  executeScriptResult?: any;
+  listResult?: unknown;
+  listImplementation?: () => unknown;
+  executeScriptResult?: unknown;
 }) => {
   const tab = options?.tab === undefined ? TWITCASTING_TAB : options.tab;
   chromeMock.tabs.query.mockResolvedValue(tab ? [tab] : []);
@@ -62,22 +47,14 @@ const setupPopup = (options?: {
   chromeMock.runtime.getManifest.mockReturnValue({
     action: { default_title: "TwitCasting Toolkit" }
   });
-  const listResult = options?.listResult ?? {
-    candidates: []
-  };
   chromeMock.tabs.sendMessage.mockImplementation(async (_tabId, message) => {
-    if (options?.listImplementation) {
-      return options.listImplementation(
-        _tabId as number,
-        message as { feature: string; type: string }
-      );
-    }
     const typed = message as { feature: string; type: string };
     if (typed.feature === "checkbox" && typed.type === "get-state") {
-      return options?.checkboxState ?? CHECKBOX_STATE;
+      return CHECKBOX_STATE;
     }
     if (typed.feature === "item-sender" && typed.type === "list") {
-      return listResult;
+      if (options?.listImplementation) return options.listImplementation();
+      return options?.listResult ?? { candidates: [] };
     }
     throw new Error(`unexpected message: ${JSON.stringify(message)}`);
   });
@@ -401,10 +378,7 @@ describe("popup 表示の characterization", () => {
 
   it("候補の取得中に保存された新しい利用可能ポイントを古い応答で戻さない", async () => {
     setupPopup({
-      listImplementation: (_, message) => {
-        if (message.type !== "list") {
-          return CHECKBOX_STATE;
-        }
+      listImplementation: () => {
         const listener = chromeMock.storage.onChanged.addListener.mock.calls.at(-1)?.[0];
         const newValue = { userId: "viewer1", observedAt: 2000, availablePoints: 500, hasPendingRecovery: false };
         listener({ [POINT_RECOVERY_SNAPSHOT_KEY]: { newValue } }, "local");
@@ -572,12 +546,12 @@ describe("popup 表示の characterization", () => {
   });
 
   it("状態取得に失敗したら候補取得後も件数は不明で、操作成功後は実測の0件を表示する", async () => {
-    setupPopup({
-      listImplementation: (_, message) => {
-        if (message.type === "get-state") throw new Error("no response");
-        if (message.type === "list") return { candidates: [CANDIDATE_A] };
-        return { total: 0, checked: 0, disabled: 0, changed: 0 };
-      }
+    setupPopup();
+    chromeMock.tabs.sendMessage.mockImplementation(async (_, message) => {
+      const { type } = message as { type: string };
+      if (type === "get-state") throw new Error("no response");
+      if (type === "list") return { candidates: [CANDIDATE_A] };
+      return { total: 0, checked: 0, disabled: 0, changed: 0 };
     });
     render(<App />);
     await screen.findByRole("option");
@@ -806,31 +780,20 @@ describe("popup 表示の characterization", () => {
   });
 
   it("8. 送信実行後ポイント情報が再取得され送信結果メッセージが消えない", async () => {
-    let listCalls = 0;
-    setupPopup({
-      listImplementation: () => {
-        listCalls += 1;
-        // 初回は340pt、送信後の再取得では290pt(消費反映)を返す
-        return {
-          candidates: [CANDIDATE_A],
-          pointStatus: { availablePoints: listCalls >= 2 ? 290 : 340 }
-        };
-      },
-      executeScriptResult: { host: "twitcasting.tv", query: "お茶", requested: 1, sent: 1 }
-    });
+    const list = vi.fn()
+      .mockReturnValueOnce({ candidates: [CANDIDATE_A], pointStatus: { availablePoints: 340 } })
+      .mockReturnValue({ candidates: [CANDIDATE_A], pointStatus: { availablePoints: 290 } });
+    setupPopup({ listImplementation: list });
     render(<App />);
 
     await screen.findByRole("option", { name: /お茶/ });
+    const points = within(screen.getByLabelText("ポイント情報"));
+    expect(points.getByText(/\b340\s*pt/)).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: /実行/ }));
 
-    // 送信結果メッセージが表示される
-    expect(await screen.findByText(/1 \/ 1 .*試行/)).toBeInTheDocument();
-
-    // 再取得でポイント表示が更新されても結果メッセージは残る
-    await waitFor(() => {
-      expect(screen.getByText("290 pt")).toBeInTheDocument();
-    });
-    expect(listCalls).toBeGreaterThanOrEqual(2);
+    expect(await points.findByText(/\b290\s*pt/)).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/1 \/ 1 .*試行/)).toBeInTheDocument();
   });
 
