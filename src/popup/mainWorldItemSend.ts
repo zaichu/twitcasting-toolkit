@@ -17,7 +17,7 @@ export const runItemSendInMainWorld = async (
       // 送信ボタン: ここ `#tw-item-window-data ... #messagelink` 系
       //   <=> 候補抽出 `src/features/itemSender/itemCandidates.ts` の
       //   `.tw-item-list*` / `a[href^="javascript:giftItem("]` (一覧側。送信画面ではない)
-      // 不足文言の監視域: ここ `#tw-item-window-data` / `.tw-snackbar`
+      // 不足文言の監視域: ここ `#tw-item-window-data` / `.tw-snackbar` / `[role=alert]`
       //   <=> 候補側のポイント表示は `getPointStatusFromDocument` が別途読む
       // アイテム特定: 候補側 parseGiftItemCall と同じ引数を照合し、単独の呼び出しだけ許可する
       const sendButtonTimeoutMs = 10000;
@@ -26,6 +26,8 @@ export const runItemSendInMainWorld = async (
       const resultTimeoutMs = 10000;
       const targetError = "配信者が変わったか、表示中の配信者を確認できません";
       const insufficientPointsMessage = "必要なポイントが不足しています。";
+      const sendWindowSelector = ".tw-item-send-post, dialog, [role=dialog], #tw-item-window-data";
+      const formButtonSelector = "#gift_form #messagelink";
 
       type GiftItemWindow = Window & {
         giftItem?: (userId: string, itemId?: string, usePoint?: boolean) => unknown;
@@ -84,8 +86,8 @@ export const runItemSendInMainWorld = async (
       const getPointSendButton = (): HTMLElement | undefined => {
         const selectors = [
           '#tw-item-window-data .tw-item-send-post[data-sendable="true"] #messagelink',
-          "#tw-item-window-data #gift_form #messagelink",
-          "#gift_form #messagelink"
+          `#tw-item-window-data ${formButtonSelector}`,
+          formButtonSelector
         ];
 
         return selectors
@@ -140,13 +142,9 @@ export const runItemSendInMainWorld = async (
       const waitForSendButton = async (): Promise<HTMLElement | string> => {
         const startedAt = Date.now();
         while (Date.now() - startedAt <= sendButtonTimeoutMs) {
-          const reason = getStopReason();
-          if (reason) {
-            return reason;
-          }
-          const button = getPointSendButton();
-          if (button) {
-            return button;
+          const result = getStopReason() ?? getPointSendButton();
+          if (result) {
+            return result;
           }
           await wait(sendButtonPollMs);
         }
@@ -222,7 +220,7 @@ export const runItemSendInMainWorld = async (
         } else if (!(target instanceof HTMLDialogElement)) {
           return;
         }
-        const scope = target.closest("#gift_form, .tw-item-send-post, dialog, [role=dialog], #tw-item-window-data");
+        const scope = target.closest(`#gift_form, ${sendWindowSelector}`);
         const button = scope?.querySelector<HTMLElement>("#messagelink");
         if (button && matchesSendForm(button)) cancelled = true;
       };
@@ -234,7 +232,7 @@ export const runItemSendInMainWorld = async (
         attempt: number
       ): Promise<string | undefined> => {
         const start = performance.now();
-        const sendWindow = button.closest(".tw-item-send-post, dialog, [role=dialog], #tw-item-window-data");
+        const sendWindow = button.closest(sendWindowSelector);
         let wake: () => void;
         const observer = new MutationObserver(() => wake());
         const observeButton = () => {
@@ -254,7 +252,7 @@ export const runItemSendInMainWorld = async (
             }
             const elapsed = performance.now() - start;
             if (!button.isConnected) {
-              const next = document.querySelector<HTMLElement>("#gift_form #messagelink");
+              const next = document.querySelector<HTMLElement>(formButtonSelector);
               if (next && !matchesSendForm(next)) {
                 return "送信先またはアイテムが変更されました";
               }
@@ -303,13 +301,14 @@ export const runItemSendInMainWorld = async (
         if (typeof button === "string") {
           return button;
         }
+        const isSendBlocked = () => button.closest('[data-sendable="false"]') !== null;
         const canSend = () =>
           isVisibleElement(button) &&
           matchesSendForm(button) &&
-          !button.closest('[data-sendable="false"]') &&
+          !isSendBlocked() &&
           !getStopReason();
         if (!prepareClick(button, canSend)) {
-          return getStopReason() ?? (button.closest('[data-sendable="false"]')
+          return getStopReason() ?? (isSendBlocked()
             ? "現在このアイテムは送信できません"
             : "送信画面の送信先とアイテムが選択内容に一致することを確認できませんでした");
         }
