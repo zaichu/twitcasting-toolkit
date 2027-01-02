@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserType, type Page, type Request } from "@playwright/test";
 
-// Chromium は拡張のポップアップを通常のタブ以外のターゲットとして開く。
+// ポップアップは Chromium の other ターゲット。更新後に page イベントが届かない場合は Playwright のこの非公開設定を確認する。
 process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
 
 const dist = resolve("dist");
@@ -14,6 +14,7 @@ const itemList = `
 
 const liveHtml = `
   <!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+  <meta http-equiv="Content-Security-Policy" content="worker-src 'none'">
   <div class="tw-user-header" data-user-id="fixture_stream"></div>
   <template>
     <form id="gift_form">
@@ -51,62 +52,85 @@ function installGiftItem() {
   });
 }
 
-const test = base.extend<{ live: Page }>({
-  live: async ({ playwright }, use) => {
-    const context = await playwright.chromium.launchPersistentContext("", {
-      channel: "chromium",
-      offline: true,
-      serviceWorkers: "block",
-      args: [
-        `--disable-extensions-except=${dist}`,
-        `--load-extension=${dist}`,
-        "--host-resolver-rules=MAP * ~NOTFOUND",
-        "--proxy-server=http://127.0.0.1:1",
-        "--disable-quic"
-      ]
+const isFixture = (request: Request) =>
+  !request.serviceWorker() && request.method() === "GET" &&
+  (request.url() === liveUrl || request.url() === listUrl);
+
+async function withExtension(chromium: BrowserType, use: (live: Page) => Promise<void>) {
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    offline: true,
+    ignoreDefaultArgs: ["--disable-extensions"],
+    args: [
+      "--enable-unsafe-extension-debugging",
+      "--host-resolver-rules=MAP * ~NOTFOUND",
+      "--proxy-server=http://127.0.0.1:1",
+      "--disable-quic"
+    ]
+  });
+  const unexpected: string[] = [];
+  try {
+    context.on("request", request => {
+      if (/^https?:/.test(request.url()) && !isFixture(request)) {
+        const source = request.serviceWorker() ? "Worker" : "Page";
+        unexpected.push(`${source} ${request.method()} ${request.url()}`);
+      }
     });
-    const unexpected: string[] = [];
-    try {
-      context.on("response", response => {
-        if (/^https?:/.test(response.url()) && !response.headers()["x-test-fixture"]) {
-          unexpected.push(response.url());
-        }
+    context.on("response", response => {
+      if (/^https?:/.test(response.url()) && !response.headers()["x-test-fixture"]) {
+        unexpected.push(response.url());
+      }
+    });
+    await context.route(/^https?:/, async (route) => {
+      if (!isFixture(route.request())) return route.abort();
+      await route.fulfill({
+        headers: { "x-test-fixture": "1" },
+        contentType: "text/html",
+        body: route.request().url() === liveUrl ? liveHtml : itemList
       });
-      await context.route(/^https?:/, async (route) => {
-        const request = route.request();
-        const url = request.url();
-        if (request.method() === "GET" && (url === liveUrl || url === listUrl)) {
-          await route.fulfill({
-            headers: { "x-test-fixture": "1" },
-            contentType: "text/html",
-            body: url === liveUrl ? liveHtml : itemList
-          });
-          return;
-        }
-        unexpected.push(`${request.method()} ${url}`);
-        await route.abort();
-      });
-      await context.routeWebSocket(/.*/, async (socket) => {
-        unexpected.push(socket.url());
-        await socket.close();
-      });
-      const live = context.pages()[0];
-      await live.goto(liveUrl);
-      await live.locator("html[data-twit-casting-toolkit-send-guard]").waitFor();
-      await live.evaluate(installGiftItem);
-      await use(live);
-    } finally {
-      await context.close();
-      expect(unexpected, "模擬応答以外の通信を検出").toEqual([]);
-    }
+    });
+    await context.routeWebSocket(/.*/, async (socket) => {
+      unexpected.push(socket.url());
+      await socket.close();
+    });
+    // 起動直後の要求も捕捉する。serviceWorkers: "block" は拡張 Worker の通信監視まで無効にする。
+    const cdp = await context.browser()!.newBrowserCDPSession();
+    await cdp.send("Extensions.loadUnpacked", { path: dist });
+    const live = context.pages()[0];
+    await live.goto(liveUrl);
+    await live.locator("html[data-twit-casting-toolkit-send-guard]").waitFor();
+    await live.evaluate(installGiftItem);
+    await use(live);
+  } finally {
+    await context.close();
   }
+  if (unexpected.length) {
+    throw new Error(`模擬応答以外の通信を検出\n${unexpected.join("\n")}`);
+  }
+}
+
+const test = base.extend<{ live: Page }>({
+  live: async ({ playwright }, use) => withExtension(playwright.chromium, use)
+});
+
+function background(live: Page) {
+  const context = live.context();
+  return context.serviceWorkers()[0] ?? context.waitForEvent("serviceworker");
+}
+
+base("拡張の Worker が通信失敗を処理してもテストは失敗する", async ({ playwright }) => {
+  const url = "https://worker.invalid/fixture";
+  await expect(withExtension(playwright.chromium, async live => {
+    const worker = await background(live);
+    const blocked = await worker.evaluate(url => fetch(url).then(() => false, () => true), url);
+    expect(blocked).toBe(true);
+  })).rejects.toThrow(new Error(`模擬応答以外の通信を検出\nWorker GET ${url}`));
 });
 
 async function start(live: Page) {
-  const context = live.context();
-  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+  const worker = await background(live);
   const [popup] = await Promise.all([
-    context.waitForEvent("page"),
+    live.context().waitForEvent("page"),
     worker.evaluate(() => chrome.action.openPopup())
   ]);
   await popup.getByRole("spinbutton").fill("2");
